@@ -13,7 +13,7 @@ websockets>=16.0
 aiofiles>=25.1.0
 
 # Audio processing for live transcription
-# Numba 0.65.x (via librosa in the optional ASR stack) requires NumPy <2.5.
+# Numba (via librosa in the optional ASR stack) caps NumPy; 0.68.x allows <2.6.
 numpy>=2.5.4,<2.6
 
 # VAD and optional ASR audio I/O use native TorchAudio extensions.
