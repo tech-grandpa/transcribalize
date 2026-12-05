@@ -4,23 +4,25 @@
 faster-whisper>=1.2.1
 
 # Web framework
-fastapi>=0.162.0
+fastapi>=0.162.4
 # The fragment-limit adapter uses private SansIO internals; test before changing.
 uvicorn==0.54.0
 python-multipart>=0.0.33
-websockets>=16.0
+websockets>=17.4
 
 # Async file handling for large uploads
 aiofiles>=25.1.0
 
 # Audio processing for live transcription
-# Numba 0.65.x (via librosa in the optional ASR stack) requires NumPy <2.5.
-numpy>=2.4.4,<2.5
+# Numba (via librosa in the optional ASR stack) caps NumPy; 0.68.x allows <2.6.
+numpy>=2.5.4,<2.6
 
 # VAD and optional ASR audio I/O use native TorchAudio extensions.
-# Keep Torch and TorchAudio on the same release; cross-release pairs are unsupported.
-torch==2.11.0
-torchaudio==2.11.0
+# TorchAudio 2.11.1 supports Torch 2.11+, but its native extension must match
+# Torch's CUDA build. Update both pins together and verify `import torchaudio`
+# on Linux; CI installs only requirements-test.txt and does not catch mismatches.
+torch==2.15.0
+torchaudio==2.11.1
 
 # LLM analysis (OpenRouter via LiteLLM)
 litellm>=1.106.6
