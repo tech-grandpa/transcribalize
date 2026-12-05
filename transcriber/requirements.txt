@@ -17,9 +17,11 @@ aiofiles>=25.1.0
 numpy>=2.4.4,<2.5
 
 # VAD and optional ASR audio I/O use native TorchAudio extensions.
-# Keep Torch and TorchAudio on the same release; cross-release pairs are unsupported.
+# TorchAudio 2.11.1 supports Torch 2.11+, but its native extension must match
+# Torch's CUDA build. Update both pins together and verify `import torchaudio`
+# on Linux; CI installs only requirements-test.txt and does not catch mismatches.
 torch==2.15.0
-torchaudio==2.11.0
+torchaudio==2.11.1
 
 # LLM analysis (OpenRouter via LiteLLM)
 litellm>=1.106.6
