@@ -2,8 +2,13 @@
 
 import threading
 from collections import deque
+from pathlib import Path
 
 import numpy as np
+
+# Silero VAD v6 (MIT), vendored so the service needs neither PyTorch nor a
+# download at runtime. Source and checksum: assets/LICENSE-silero-vad.txt.
+MODEL_PATH = Path(__file__).resolve().parent / "assets" / "silero_vad.onnx"
 
 # Silero VAD's streaming contract at 16 kHz: 512-sample frames, each prefixed
 # with the last 64 samples of the previous frame, plus a (2, 1, 128) RNN state.
@@ -27,28 +32,25 @@ def get_vad_session():
         with _vad_session_lock:
             if _vad_session is None:
                 try:
-                    import torch
+                    import onnxruntime
 
                     print("Loading Silero VAD model (ONNX)...")
-                    # ONNX Runtime avoids the deprecated TorchScript loader.
-                    # Keep it on CPU like the previous TorchScript model; the
-                    # Dockerfile preloads the same model so the repository is
-                    # cached and trusted. Only the wrapper's stateless session
-                    # is used; its built-in state would be shared.
-                    model, _ = torch.hub.load(
-                        repo_or_dir='snakers4/silero-vad',
-                        model='silero_vad',
-                        force_reload=False,
-                        onnx=True,
-                        force_onnx_cpu=True,
+                    # Same settings as Silero's own ONNX wrapper: one CPU
+                    # thread per call, which is plenty for 512-sample frames.
+                    options = onnxruntime.SessionOptions()
+                    options.inter_op_num_threads = 1
+                    options.intra_op_num_threads = 1
+                    _vad_session = onnxruntime.InferenceSession(
+                        str(MODEL_PATH),
+                        sess_options=options,
+                        providers=["CPUExecutionProvider"],
                     )
-                    _vad_session = model.session
                     print("Silero VAD model loaded")
                 except Exception as e:
                     print(f"Failed to load Silero VAD: {e}")
                     raise RuntimeError(
-                        "VAD model initialization failed. "
-                        "Ensure the model is pre-downloaded or network is available."
+                        "VAD model initialization failed. Ensure onnxruntime is "
+                        f"installed and {MODEL_PATH} is present."
                     ) from e
 
     return _vad_session

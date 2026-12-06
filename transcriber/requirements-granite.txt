@@ -7,6 +7,14 @@
 #
 # Parakeet v3 uses AutoModelForTDT, which requires a recent Transformers build.
 # AutoProcessor for Parakeet also requires librosa at runtime.
+#
+# Both backends run on PyTorch and load audio with TorchAudio's native
+# extensions. TorchAudio 2.11.1 supports Torch 2.11+, but its native extension
+# must match Torch's CUDA build. Update both pins together and verify
+# `import torchaudio` on Linux; CI installs only requirements-test.txt and does
+# not catch mismatches.
+torch==2.15.0
+torchaudio==2.11.1
 transformers>=5.22.1
 accelerate>=1.15.0
 soundfile>=0.14.0
