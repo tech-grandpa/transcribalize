@@ -16,12 +16,16 @@ def get_vad_model():
     
     if _vad_model is None:
         try:
-            print("Loading Silero VAD model...")
+            print("Loading Silero VAD model (ONNX)...")
+            # ONNX Runtime avoids the deprecated TorchScript loader. Keep it on
+            # CPU like the previous TorchScript model; the Dockerfile preloads
+            # the same model so the repository is cached and trusted.
             model, utils = torch.hub.load(
                 repo_or_dir='snakers4/silero-vad',
                 model='silero_vad',
                 force_reload=False,
-                onnx=False,
+                onnx=True,
+                force_onnx_cpu=True,
             )
             _vad_model = model
             _vad_utils = utils
