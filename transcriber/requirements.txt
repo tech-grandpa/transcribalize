@@ -4,7 +4,7 @@
 faster-whisper>=1.2.1
 
 # Web framework
-fastapi>=0.162.4
+fastapi>=0.166.0
 # The fragment-limit adapter uses private SansIO internals; test before changing.
 uvicorn==0.54.0
 python-multipart>=0.0.33
