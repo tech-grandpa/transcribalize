@@ -25,4 +25,4 @@ torch==2.15.0
 torchaudio==2.11.1
 
 # LLM analysis (OpenRouter via LiteLLM)
-litellm>=1.106.6
+litellm>=1.113.0
