@@ -4,6 +4,6 @@ aiofiles>=25.1.0
 python-multipart>=0.0.33
 httpx>=0.28.1
 # Exercise the image's real WebSocket transport without GPU model dependencies.
-uvicorn==0.54.0
+uvicorn==0.56.0
 websockets>=17.4
 numpy>=2.5.4,<2.6
