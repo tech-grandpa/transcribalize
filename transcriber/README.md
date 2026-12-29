@@ -29,13 +29,13 @@ docker compose -f transcriber/docker-compose.yml up --build
 The service listens on `http://localhost:8000`. The supplied Compose build:
 
 - requests one NVIDIA GPU
-- installs the Whisper runtime; the optional Nano, Granite, and Parakeet dependencies only with `INSTALL_GRANITE=true`
+- installs the Whisper runtime; the optional Nano and Parakeet dependencies only with `INSTALL_OPTIONAL_ASR=true`
 - pre-downloads the Whisper model during the image build
 - stores Hugging Face models in a persistent Docker volume
 - mounts a 4 GiB temporary filesystem at `/tmp`
 - reads optional analysis and ASR settings from the repository-root `.env`
 
-Cohere Transcribe 2 Nano, Granite, and Parakeet download their weights on first use. These backends are experimental and file-only. Nano supports optional word timestamps with `word_timestamps=true`.
+Cohere Transcribe 2 Nano and Parakeet download their weights on first use. These backends are file-only. Nano supports optional word timestamps with `word_timestamps=true`.
 
 ## Service modules
 
@@ -44,7 +44,6 @@ Cohere Transcribe 2 Nano, Granite, and Parakeet download their weights on first 
 - `app/transcriber.py`: faster-whisper file transcription
 - `app/cohere_transcriber.py` runs Cohere Transcribe 2 Nano and aligns words
 - `app/parakeet_transcriber.py`: NVIDIA Parakeet file transcription
-- `app/granite_transcriber.py`: IBM Granite Speech file transcription
 - `app/live_transcription.py`: WebSocket live transcription and VAD chunking
 - `app/vad.py`: Silero VAD speech detection and chunking through ONNX Runtime; the model and its MIT licence are vendored in `app/assets/`
 - `app/websocket_protocol.py`: SansIO message fragment limit, selected by the Docker command
@@ -53,22 +52,22 @@ Cohere Transcribe 2 Nano, Granite, and Parakeet download their weights on first 
 
 ## Optional ASR dependencies
 
-`requirements-granite.txt` contains PyTorch, TorchAudio, and the shared Transformers dependencies for Nano, Granite, and Parakeet. Nano requires Transformers 5.27 or newer. They add several gigabytes to the image, so the Dockerfile, the Compose build, and the published image leave them out. Build with them through Compose:
+`requirements-optional-asr.txt` contains PyTorch, TorchAudio, and the shared Transformers dependencies for Nano and Parakeet. Nano requires Transformers 5.27 or newer. They add several gigabytes to the image, so the Dockerfile, the Compose build, and the published image leave them out. Build with them through Compose:
 
 ```bash
-INSTALL_GRANITE=true docker compose -f transcriber/docker-compose.yml up --build
+INSTALL_OPTIONAL_ASR=true docker compose -f transcriber/docker-compose.yml up --build
 ```
 
-Or put `INSTALL_GRANITE=true` in `transcriber/.env`, which Compose reads for build settings. With the Dockerfile directly, pass `--build-arg INSTALL_GRANITE=true`. The deployment workflow and `scripts/deploy.sh` build with them by default.
+Or put `INSTALL_OPTIONAL_ASR=true` in `transcriber/.env`, which Compose reads for build settings. With the Dockerfile directly, pass `--build-arg INSTALL_OPTIONAL_ASR=true`. The deployment workflow and `scripts/deploy.sh` build with them by default.
 
 For a local Python runtime, install the file alongside the base requirements:
 
 ```bash
 python -m pip install -r requirements.txt
-python -m pip install -r requirements-granite.txt
+python -m pip install -r requirements-optional-asr.txt
 ```
 
-Whisper is the default backend and the only backend used for live transcription. Without the optional dependencies, `GET /asr/providers` marks Nano, Parakeet, and Granite as unavailable, the UI disables them, and requests that select them return HTTP 400.
+Whisper is the default backend and the only backend used for live transcription. Without the optional dependencies, `GET /asr/providers` marks Nano and Parakeet as unavailable, the UI disables them, and requests that select them return HTTP 400.
 
 ## Tests
 

@@ -6,10 +6,10 @@ set -euo pipefail
 #   DEPLOY_USER - SSH user for the deployment target
 #   DEPLOY_PATH - repository path on the deployment target
 # Optional environment:
-#   COMPOSE_DIR      - docker compose directory; defaults to $DEPLOY_PATH/transcriber
-#   HEALTH_URL       - health endpoint checked on the deployment target
-#   INSTALL_GRANITE  - include the optional Nano, Parakeet, and Granite backends;
-#                      defaults to true, set to false for a Whisper-only image
+#   COMPOSE_DIR          - docker compose directory; defaults to $DEPLOY_PATH/transcriber
+#   HEALTH_URL           - health endpoint checked on the deployment target
+#   INSTALL_OPTIONAL_ASR - include the optional Nano and Parakeet backends;
+#                          defaults to true, set to false for a Whisper-only image
 
 : "${DEPLOY_HOST:?Set DEPLOY_HOST to the deployment target host}"
 : "${DEPLOY_USER:?Set DEPLOY_USER to the deployment SSH user}"
@@ -19,11 +19,11 @@ COMPOSE_DIR="${COMPOSE_DIR:-${DEPLOY_PATH}/transcriber}"
 MAX_RETRIES="${MAX_RETRIES:-30}"
 RETRY_DELAY="${RETRY_DELAY:-10}"
 HEALTH_URL="${HEALTH_URL:-http://localhost:8000/health}"
-INSTALL_GRANITE="${INSTALL_GRANITE:-true}"
+INSTALL_OPTIONAL_ASR="${INSTALL_OPTIONAL_ASR:-true}"
 
-case "$INSTALL_GRANITE" in
+case "$INSTALL_OPTIONAL_ASR" in
   true|false) ;;
-  *) echo "INSTALL_GRANITE must be true or false" >&2; exit 1 ;;
+  *) echo "INSTALL_OPTIONAL_ASR must be true or false" >&2; exit 1 ;;
 esac
 
 SSH_TARGET="${DEPLOY_USER}@${DEPLOY_HOST}"
@@ -50,12 +50,12 @@ ssh_target "cd '${COMPOSE_DIR}' && \
   fi"
 
 # Build new image
-echo "🔨 Building new Docker image (INSTALL_GRANITE=${INSTALL_GRANITE})..."
-ssh_target "cd '${COMPOSE_DIR}' && INSTALL_GRANITE=${INSTALL_GRANITE} docker compose build"
+echo "🔨 Building new Docker image (INSTALL_OPTIONAL_ASR=${INSTALL_OPTIONAL_ASR})..."
+ssh_target "cd '${COMPOSE_DIR}' && INSTALL_OPTIONAL_ASR=${INSTALL_OPTIONAL_ASR} docker compose build"
 
 # Deploy
 echo "🚢 Starting new container..."
-ssh_target "cd '${COMPOSE_DIR}' && INSTALL_GRANITE=${INSTALL_GRANITE} docker compose up -d"
+ssh_target "cd '${COMPOSE_DIR}' && INSTALL_OPTIONAL_ASR=${INSTALL_OPTIONAL_ASR} docker compose up -d"
 
 # Health check
 echo "🏥 Running health checks (max ${MAX_RETRIES} attempts, ${RETRY_DELAY}s apart)..."

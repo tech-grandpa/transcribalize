@@ -127,10 +127,8 @@ Current backend IDs:
 | `whisper` | Whisper large-v3 turbo | Yes | Yes | Default faster-whisper backend. Also used by live WebSocket transcription. |
 | `cohere-transcribe-2.0-nano` | Cohere Transcribe 2 Nano | No | No | Local file transcription with optional word timestamps. |
 | `parakeet-tdt-0.6b-v3` | NVIDIA Parakeet TDT 0.6B v3 | No | No | File transcription backend via Transformers. |
-| `granite-2b` | IBM Granite Speech 4.1 2B | Yes | No | Experimental file transcription backend. |
-| `granite-2b-plus` | IBM Granite Speech 4.1 2B Plus | Yes | No | Experimental file transcription backend. |
 
-Nano, Parakeet, and Granite are available only when the service was built with `INSTALL_GRANITE=true` (the published image and the default Compose build leave them out). `GET /asr/providers` reports this as `available`; requests that select an unavailable backend return HTTP 400.
+Nano and Parakeet are available only when the service was built with `INSTALL_OPTIONAL_ASR=true` (the published image and the default Compose build leave them out). `GET /asr/providers` reports this as `available`; requests that select an unavailable backend return HTTP 400.
 
 `keyword_bias` is a comma- or newline-separated hint list. It is useful for proper nouns, product names, and technical terms. Backends that do not support keyword hints ignore or do not use them.
 
@@ -252,7 +250,7 @@ Example response:
     "id": "cohere-transcribe-2.0-nano",
     "name": "Cohere Transcribe 2 Nano",
     "description": "Local multilingual file transcription with optional word timestamps.",
-    "experimental": true,
+    "experimental": false,
     "supports_keywords": false,
     "supports_streaming": false,
     "supports_word_timestamps": true,
@@ -261,8 +259,8 @@ Example response:
   {
     "id": "parakeet-tdt-0.6b-v3",
     "name": "NVIDIA Parakeet TDT 0.6B v3",
-    "description": "Experimental multilingual NVIDIA Parakeet backend via Transformers.",
-    "experimental": true,
+    "description": "Multilingual NVIDIA Parakeet file transcription via Transformers.",
+    "experimental": false,
     "supports_keywords": false,
     "supports_streaming": false,
     "supports_word_timestamps": false,

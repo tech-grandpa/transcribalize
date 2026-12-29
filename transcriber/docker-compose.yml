@@ -3,9 +3,9 @@ services:
     build:
       context: .
       args:
-        # Nano, Parakeet, and Granite need PyTorch and Transformers, which add
-        # several GB to the image. Build with INSTALL_GRANITE=true to include them.
-        INSTALL_GRANITE: ${INSTALL_GRANITE:-false}
+        # Nano and Parakeet need PyTorch and Transformers, which add several GB
+        # to the image. Build with INSTALL_OPTIONAL_ASR=true to include them.
+        INSTALL_OPTIONAL_ASR: ${INSTALL_OPTIONAL_ASR:-false}
     ports:
       - "8000:8000"
     env_file:

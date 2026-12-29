@@ -40,7 +40,7 @@ The supported Docker path requires:
 - enough disk space for the container image and selected model caches
 - outbound network access while building the image and downloading model artifacts
 
-The default Whisper implementation uses CUDA with `float16` and requires a GPU. Nano, Granite, and Parakeet can select CPU in their Python integrations, but the supplied Compose deployment is built and tested as an NVIDIA GPU service.
+The default Whisper implementation uses CUDA with `float16` and requires a GPU. Nano and Parakeet can select CPU in their Python integrations, but the supplied Compose deployment is built and tested as an NVIDIA GPU service.
 
 Transcribalize has no built-in login or API authentication. Do not expose it directly to the internet. Put public deployments behind TLS, authentication, rate limits, and reverse-proxy request limits.
 
@@ -58,7 +58,7 @@ docker run -d \
   ghcr.io/tech-grandpa/transcribalize:0.1.0
 ```
 
-The image is published for `linux/amd64` and includes the Whisper backend and model. It does not include the experimental Cohere Transcribe 2 Nano, Parakeet, and Granite backends; to use them, [build from source](#build-from-source) with `INSTALL_GRANITE=true`. The named volume preserves downloaded model data across container replacements. Add `--env-file /path/to/transcribalize.env` before the image name to enable optional LLM analysis with your own provider configuration.
+The image is published for `linux/amd64` and includes the Whisper backend and model. It does not include the optional Cohere Transcribe 2 Nano and Parakeet backends; to use them, [build from source](#build-from-source) with `INSTALL_OPTIONAL_ASR=true`. The named volume preserves downloaded model data across container replacements. Add `--env-file /path/to/transcribalize.env` before the image name to enable optional LLM analysis with your own provider configuration.
 
 Published release tags include `0.1.0`, the rolling `0.1` and `0` aliases, and `latest`. Production deployments should prefer the full version tag or the immutable digest shown by the package registry.
 
@@ -94,13 +94,13 @@ cd transcribalize
 docker compose -f transcriber/docker-compose.yml up --build
 ```
 
-The default build includes only the Whisper backend. To add the experimental Cohere Transcribe 2 Nano, Parakeet, and Granite backends, set `INSTALL_GRANITE=true` for the build. They need PyTorch and Transformers, which add several gigabytes to the image:
+The default build includes only the Whisper backend. To add the Cohere Transcribe 2 Nano and Parakeet backends, set `INSTALL_OPTIONAL_ASR=true` for the build. They need PyTorch and Transformers, which add several gigabytes to the image:
 
 ```bash
-INSTALL_GRANITE=true docker compose -f transcriber/docker-compose.yml up --build
+INSTALL_OPTIONAL_ASR=true docker compose -f transcriber/docker-compose.yml up --build
 ```
 
-To keep that choice for later builds, put `INSTALL_GRANITE=true` in `transcriber/.env`. Compose reads build settings from that file, not from the repository-root `.env`.
+To keep that choice for later builds, put `INSTALL_OPTIONAL_ASR=true` in `transcriber/.env`. Compose reads build settings from that file, not from the repository-root `.env`.
 
 Stop the source-built Compose service with:
 
@@ -137,18 +137,16 @@ Discover the running service's backend metadata at `GET /asr/providers`.
 | Backend ID | Model | File transcription | Live | Keyword hints | Notes |
 |---|---|---:|---:|---:|---|
 | `whisper` | faster-whisper large-v3-turbo | Yes | Yes | Yes | Default backend; supports incremental segment progress |
-| `cohere-transcribe-2.0-nano` | Cohere Transcribe 2 Nano | Yes | No | No | Experimental local backend with optional word timestamps |
-| `parakeet-tdt-0.6b-v3` | NVIDIA Parakeet TDT 0.6B v3 | Yes | No | No | Experimental multilingual backend; processes files in configurable chunks |
-| `granite-2b` | IBM Granite Speech 4.1 2B | Yes | No | Yes | Experimental; returns file results after model generation |
-| `granite-2b-plus` | IBM Granite Speech 4.1 2B Plus | Yes | No | Yes | Experimental; currently exposed as plain file transcription |
+| `cohere-transcribe-2.0-nano` | Cohere Transcribe 2 Nano | Yes | No | No | Local backend with optional word timestamps |
+| `parakeet-tdt-0.6b-v3` | NVIDIA Parakeet TDT 0.6B v3 | Yes | No | No | Multilingual backend; processes files in configurable chunks |
 
-Nano, Parakeet, and Granite need the optional dependencies in `transcriber/requirements-granite.txt`. The published image and the default Compose build leave them out; build with `INSTALL_GRANITE=true` to include them. The repository's deployment workflow and `scripts/deploy.sh` include them by default. Without them, `GET /asr/providers` reports those backends with `"available": false`, the UI disables them, and file-transcription requests that select them return HTTP 400. If `ASR_BACKEND` names an unavailable backend, the service uses Whisper as its default. Model weights are downloaded when a backend is first selected and cached in the same persistent model volume.
+Nano and Parakeet need the optional dependencies in `transcriber/requirements-optional-asr.txt`. The published image and the default Compose build leave them out; build with `INSTALL_OPTIONAL_ASR=true` to include them. The repository's deployment workflow and `scripts/deploy.sh` include them by default. Without them, `GET /asr/providers` reports those backends with `"available": false`, the UI disables them, and file-transcription requests that select them return HTTP 400. If `ASR_BACKEND` names an unavailable backend, the service uses Whisper as its default. Model weights are downloaded when a backend is first selected and cached in the same persistent model volume.
 
-To use [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), [build from source](#build-from-source) with `INSTALL_GRANITE=true` and select **Cohere Transcribe 2 Nano** under **ASR Backend** in File mode. Check **Include word timestamps** to see start and end times in a separate **Word timestamps** tab. You can copy that tab or include it in **Download All**. The browser remembers the setting, which defaults to off. Analysis tasks receive the transcript without timing data.
+To use [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), [build from source](#build-from-source) with `INSTALL_OPTIONAL_ASR=true` and select **Cohere Transcribe 2 Nano** under **ASR Backend** in File mode. Check **Include word timestamps** to see start and end times in a separate **Word timestamps** tab. You can copy that tab or include it in **Download All**. The browser remembers the setting, which defaults to off. Analysis tasks receive the transcript without timing data.
 
 Once a model is in the volume, every backend, Whisper included, loads it without contacting the Hugging Face Hub. First downloads are anonymous unless you set `HF_TOKEN`, and the Hub may rate-limit anonymous requests. To pick up a newer upstream revision of a model, delete it from the volume; the next load downloads it again.
 
-File-transcription endpoints accept `auto`, `en`, and `de` as language values. Whisper and Nano use the selection. Granite and Parakeet do not force recognition language. Keyword hints can be separated by commas or newlines. Whisper receives them as hotwords and Granite receives them as prompt keywords. Nano and Parakeet ignore them.
+File-transcription endpoints accept `auto`, `en`, and `de` as language values. Whisper and Nano use the selection. Parakeet does not force recognition language. Keyword hints can be separated by commas or newlines. Whisper receives them as hotwords. Nano and Parakeet ignore them.
 
 ### Supported media
 
@@ -257,8 +255,6 @@ The repository-root [`.env.example`](.env.example) contains safe placeholders. D
 | `DEFAULT_MODEL` | `anthropic/claude-opus-4.8` | Model used when a request omits an explicit selection; keep it in the code-defined allowlist |
 | `ASR_BACKEND` | `whisper` | Default file-transcription backend |
 | `HF_TOKEN` | unset | Hugging Face token for model downloads; cached models load without it |
-| `GRANITE_MAX_NEW_TOKENS` | `2000` | Granite generation limit |
-| `GRANITE_TORCH_DTYPE` | `bfloat16` | Granite model dtype |
 | `PARAKEET_TORCH_DTYPE` | `bfloat16` | Parakeet model dtype |
 | `PARAKEET_CHUNK_SECONDS` | `60` | Parakeet file chunk duration |
 | `PARAKEET_CHUNK_OVERLAP_SECONDS` | `0` | Parakeet overlap between file chunks |
@@ -295,7 +291,6 @@ The main components are:
 - [`transcriber/app/transcriber.py`](transcriber/app/transcriber.py): faster-whisper integration
 - [`transcriber/app/cohere_transcriber.py`](transcriber/app/cohere_transcriber.py) runs Cohere Transcribe 2 Nano and aligns words
 - [`transcriber/app/parakeet_transcriber.py`](transcriber/app/parakeet_transcriber.py): NVIDIA Parakeet file transcription
-- [`transcriber/app/granite_transcriber.py`](transcriber/app/granite_transcriber.py): experimental Granite Speech integration
 - [`transcriber/app/live_transcription.py`](transcriber/app/live_transcription.py): WebSocket sessions and VAD-based live chunking
 - [`transcriber/app/vad.py`](transcriber/app/vad.py): Silero VAD chunker, run through ONNX Runtime with the model vendored in `app/assets/`
 - [`transcriber/app/llm.py`](transcriber/app/llm.py): optional LiteLLM analysis

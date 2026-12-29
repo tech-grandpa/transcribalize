@@ -40,47 +40,28 @@ ASR_PROVIDERS: dict[str, ASRProvider] = {
         id=COHERE_NANO,
         name="Cohere Transcribe 2 Nano",
         description="Local multilingual file transcription with optional word timestamps.",
-        experimental=True,
         supports_streaming=False,
         supports_word_timestamps=True,
     ),
     "parakeet-tdt-0.6b-v3": ASRProvider(
         id="parakeet-tdt-0.6b-v3",
         name="NVIDIA Parakeet TDT 0.6B v3",
-        description="Experimental multilingual NVIDIA Parakeet backend via Transformers.",
-        experimental=True,
+        description="Multilingual NVIDIA Parakeet file transcription via Transformers.",
         supports_keywords=False,
-        supports_streaming=False,
-    ),
-    "granite-2b": ASRProvider(
-        id="granite-2b",
-        name="IBM Granite Speech 4.1 2B",
-        description="Experimental file transcription backend with prompt-based keyword biasing.",
-        experimental=True,
-        supports_keywords=True,
-        supports_streaming=False,
-    ),
-    "granite-2b-plus": ASRProvider(
-        id="granite-2b-plus",
-        name="IBM Granite Speech 4.1 2B Plus",
-        description="Experimental Granite plus backend. Useful for rich ASR, but currently exposed as plain file transcription.",
-        experimental=True,
-        supports_keywords=True,
         supports_streaming=False,
     ),
 }
 
-GRANITE_PROVIDER_IDS = {"granite-2b", "granite-2b-plus"}
 PARAKEET_PROVIDER_IDS = {"parakeet-tdt-0.6b-v3"}
 
-# Modules from requirements-granite.txt that the Nano, Parakeet, and Granite
-# backends import. Images built without INSTALL_GRANITE=true do not have them.
+# Modules from requirements-optional-asr.txt that the Nano and Parakeet backends
+# import. Images built without INSTALL_OPTIONAL_ASR=true do not have them.
 OPTIONAL_BACKEND_MODULES = ("torch", "torchaudio", "transformers")
 
 
 @lru_cache(maxsize=1)
 def optional_backends_installed() -> bool:
-    """Return whether the Nano/Parakeet/Granite dependencies are importable."""
+    """Return whether the Nano and Parakeet dependencies are importable."""
     return all(importlib.util.find_spec(name) is not None for name in OPTIONAL_BACKEND_MODULES)
 
 
@@ -96,7 +77,7 @@ def resolve_default_provider(configured: str | None) -> str:
         return "whisper"
     if not is_provider_available(provider_id):
         logger.warning(
-            "ASR_BACKEND=%s needs the optional dependencies from requirements-granite.txt, "
+            "ASR_BACKEND=%s needs the optional dependencies from requirements-optional-asr.txt, "
             "which are not installed; using whisper",
             provider_id,
         )
@@ -126,7 +107,7 @@ def validate_asr_provider(
     if require_available and not is_provider_available(provider_id):
         raise ValueError(
             f"ASR backend {provider_id} is not installed on this server. Install "
-            "requirements-granite.txt, or rebuild the Docker image with INSTALL_GRANITE=true."
+            "requirements-optional-asr.txt, or rebuild the Docker image with INSTALL_OPTIONAL_ASR=true."
         )
     if word_timestamps and not ASR_PROVIDERS[provider_id].supports_word_timestamps:
         raise ValueError(f"ASR backend {provider_id} does not support word timestamps")
@@ -179,15 +160,7 @@ def transcribe_file(
             language=language,
             keyword_bias=keyword_bias,
         )
-
-    from .granite_transcriber import transcribe as transcribe_granite
-
-    return transcribe_granite(
-        audio_path,
-        provider=provider_id,
-        language=language,
-        keyword_bias=keyword_bias,
-    )
+    raise RuntimeError(f"No transcriber is registered for ASR backend {provider_id}")
 
 
 def transcribe_file_stream(

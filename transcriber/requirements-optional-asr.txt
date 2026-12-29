@@ -1,9 +1,7 @@
-# Optional experimental ASR backend dependencies.
+# Optional ASR backend dependencies.
 #
-# Install alongside requirements.txt only when using ASR backends:
+# Install alongside requirements.txt only when using these ASR backends:
 # - cohere-transcribe-2.0-nano (native support since Transformers 5.27)
-# - granite-2b
-# - granite-2b-plus
 # - parakeet-tdt-0.6b-v3
 #
 # Parakeet v3 uses AutoModelForTDT, which requires a recent Transformers build.
