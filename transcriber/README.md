@@ -29,7 +29,7 @@ docker compose -f transcriber/docker-compose.yml up --build
 The service listens on `http://localhost:8000`. The supplied Compose build:
 
 - requests one NVIDIA GPU
-- installs the default Whisper runtime and optional Granite/Parakeet dependencies
+- installs the Whisper runtime; the optional Granite/Parakeet dependencies only with `INSTALL_GRANITE=true`
 - pre-downloads the Whisper model during the image build
 - stores Hugging Face models in a persistent Docker volume
 - mounts a 4 GiB temporary filesystem at `/tmp`
@@ -52,14 +52,22 @@ Granite and Parakeet model weights are downloaded when those backends are first 
 
 ## Optional ASR dependencies
 
-The Compose build enables `requirements-granite.txt`, which contains PyTorch, TorchAudio, and the shared Transformers dependencies for both Granite and Parakeet. For a local Python runtime, install it alongside the base requirements:
+`requirements-granite.txt` contains PyTorch, TorchAudio, and the shared Transformers dependencies for both Granite and Parakeet. They add several gigabytes to the image, so the Dockerfile, the Compose build, and the published image leave them out. Build with them through Compose:
+
+```bash
+INSTALL_GRANITE=true docker compose -f transcriber/docker-compose.yml up --build
+```
+
+Or put `INSTALL_GRANITE=true` in `transcriber/.env`, which Compose reads for build settings. With the Dockerfile directly, pass `--build-arg INSTALL_GRANITE=true`. The deployment workflow and `scripts/deploy.sh` build with them by default.
+
+For a local Python runtime, install the file alongside the base requirements:
 
 ```bash
 python -m pip install -r requirements.txt
 python -m pip install -r requirements-granite.txt
 ```
 
-Whisper is the default backend and the only backend used for live transcription. The base requirements do not include PyTorch, so a Whisper-only image is several gigabytes smaller: build the Dockerfile without the `INSTALL_GRANITE=true` build argument, which defaults to `false`.
+Whisper is the default backend and the only backend used for live transcription. Without the optional dependencies, `GET /asr/providers` marks Parakeet and Granite as unavailable, the UI disables them, and requests that select them return HTTP 400.
 
 ## Tests
 

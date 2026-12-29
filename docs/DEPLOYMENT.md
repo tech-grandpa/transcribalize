@@ -23,6 +23,11 @@ docker run -d \
   ghcr.io/tech-grandpa/transcribalize:0.1.0
 ```
 
+The published image includes only the Whisper backend. The experimental
+Parakeet and Granite backends need PyTorch and Transformers, which add several
+gigabytes. To use them, build from source with `INSTALL_GRANITE=true`, as the
+deployment workflow and scripts below do.
+
 Add `--env-file /path/to/transcribalize.env` before the image name when LLM
 analysis or non-default runtime settings are needed. Keep that file outside any
 source checkout and restrict its permissions.
@@ -74,6 +79,10 @@ isolated from other repositories and do not grant it organization-wide access.
 `DEPLOY_PATH` may instead be a repository variable for non-sensitive demo
 installations.
 
+The workflow builds the image with `INSTALL_GRANITE=true`, so the deployment
+includes the optional Parakeet and Granite backends. Set the repository variable
+`INSTALL_GRANITE` to `false` for a Whisper-only deployment.
+
 ### Manual deployment scripts
 
 The scripts require deployment settings from the environment:
@@ -94,6 +103,10 @@ export DEPLOY_PATH=/srv/transcribalize
 ./scripts/rollback.sh
 ```
 
+`deploy.sh` builds with `INSTALL_GRANITE=true` unless you export
+`INSTALL_GRANITE=false`. `rollback.sh` reuses the previous image and does not
+rebuild.
+
 Use `scripts/deploy.env.example` as a template, but keep the real env file outside the public repo.
 
 ## Local development
@@ -109,6 +122,11 @@ docker compose up --build
 
 Compose reads the repository-root `.env`. Keep real credentials only in that
 ignored local file or in your deployment secret manager.
+
+This builds the Whisper-only image. To include the experimental Parakeet and
+Granite backends, run `INSTALL_GRANITE=true docker compose up --build`, or put
+`INSTALL_GRANITE=true` in `transcriber/.env`. Compose reads build settings from
+that file, not from the repository-root `.env`.
 
 The service is exposed on `http://localhost:8000`.
 
@@ -218,8 +236,13 @@ pytest -q tests
 
 ```bash
 cd transcriber
-docker compose up -d --build
+INSTALL_GRANITE=true docker compose up -d --build
 ```
+
+`INSTALL_GRANITE=true` keeps the optional Parakeet and Granite backends that the
+deployment workflow and `scripts/deploy.sh` install. Drop it for a Whisper-only
+image. To avoid repeating it, put `INSTALL_GRANITE=true` in `transcriber/.env`
+on the host.
 
 ### 4. Check logs
 

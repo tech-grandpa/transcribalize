@@ -77,7 +77,7 @@ jobs:
 
       - name: Check Dockerfile with BuildKit
         working-directory: transcriber
-        run: docker buildx build --check --build-arg INSTALL_GRANITE=true .
+        run: docker buildx build --check .
 
   publish:
     needs: verify
@@ -128,8 +128,6 @@ jobs:
           context: ./transcriber
           file: ./transcriber/Dockerfile
           platforms: linux/amd64
-          build-args: |
-            INSTALL_GRANITE=true
           push: true
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}

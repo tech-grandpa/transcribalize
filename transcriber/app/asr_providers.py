@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import importlib.util
+import logging
 import os
 import re
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Generator, Sequence
 
 from .transcriber import transcribe as transcribe_whisper
 from .transcriber import transcribe_stream as transcribe_whisper_stream
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -57,23 +62,60 @@ ASR_PROVIDERS: dict[str, ASRProvider] = {
 
 GRANITE_PROVIDER_IDS = {"granite-2b", "granite-2b-plus"}
 PARAKEET_PROVIDER_IDS = {"parakeet-tdt-0.6b-v3"}
-_configured_default = os.environ.get("ASR_BACKEND", "whisper")
-DEFAULT_ASR_PROVIDER = _configured_default if _configured_default in ASR_PROVIDERS else "whisper"
+
+# Modules from requirements-granite.txt that the Parakeet and Granite backends
+# import. Images built without INSTALL_GRANITE=true do not have them.
+OPTIONAL_BACKEND_MODULES = ("torch", "torchaudio", "transformers")
+
+
+@lru_cache(maxsize=1)
+def optional_backends_installed() -> bool:
+    """Return whether the Parakeet/Granite dependencies are importable."""
+    return all(importlib.util.find_spec(name) is not None for name in OPTIONAL_BACKEND_MODULES)
+
+
+def is_provider_available(provider_id: str) -> bool:
+    return provider_id == "whisper" or optional_backends_installed()
+
+
+def resolve_default_provider(configured: str | None) -> str:
+    """Pick the default backend, falling back to Whisper when ASR_BACKEND cannot be used."""
+    provider_id = (configured or "").strip() or "whisper"
+    if provider_id not in ASR_PROVIDERS:
+        logger.warning("Unknown ASR_BACKEND %r; using whisper", provider_id)
+        return "whisper"
+    if not is_provider_available(provider_id):
+        logger.warning(
+            "ASR_BACKEND=%s needs the optional dependencies from requirements-granite.txt, "
+            "which are not installed; using whisper",
+            provider_id,
+        )
+        return "whisper"
+    return provider_id
+
+
+DEFAULT_ASR_PROVIDER = resolve_default_provider(os.environ.get("ASR_BACKEND"))
 
 
 def list_asr_providers() -> list[dict[str, Any]]:
-    """Return ASR providers in UI order."""
+    """Return ASR providers in UI order, flagging those whose dependencies are missing."""
     return [
-        asdict(ASR_PROVIDERS[key])
+        {**asdict(ASR_PROVIDERS[key]), "available": is_provider_available(key)}
         for key in ("whisper", "parakeet-tdt-0.6b-v3", "granite-2b", "granite-2b-plus")
     ]
 
 
-def validate_asr_provider(provider: str | None) -> str:
+def validate_asr_provider(provider: str | None, *, require_available: bool = False) -> str:
+    """Return a known backend ID, optionally rejecting backends that are not installed."""
     provider_id = (provider or DEFAULT_ASR_PROVIDER).strip() or DEFAULT_ASR_PROVIDER
     if provider_id not in ASR_PROVIDERS:
         valid = ", ".join(ASR_PROVIDERS)
         raise ValueError(f"Invalid ASR backend: {provider_id}. Valid: {valid}")
+    if require_available and not is_provider_available(provider_id):
+        raise ValueError(
+            f"ASR backend {provider_id} is not installed on this server. Install "
+            "requirements-granite.txt, or rebuild the Docker image with INSTALL_GRANITE=true."
+        )
     return provider_id
 
 

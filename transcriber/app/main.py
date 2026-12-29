@@ -251,7 +251,7 @@ def _validate_supported_filename(filename: str) -> None:
 
 def _validate_asr_request(asr_backend: str | None) -> str:
     try:
-        return validate_asr_provider(asr_backend)
+        return validate_asr_provider(asr_backend, require_available=True)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -382,7 +382,7 @@ def health():
     "/asr/providers",
     tags=["Discovery"],
     summary="List ASR backends",
-    description="Returns the selectable file-transcription backends, including display names, descriptions, experimental flags, keyword-hint support, and streaming support.",
+    description="Returns the file-transcription backends, including display names, descriptions, experimental flags, keyword-hint support, streaming support, and whether the backend's dependencies are installed (`available`).",
 )
 def asr_providers():
     """List file-transcription ASR backends."""

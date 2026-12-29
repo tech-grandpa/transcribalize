@@ -129,6 +129,8 @@ Current backend IDs:
 | `granite-2b` | IBM Granite Speech 4.1 2B | Yes | No | Experimental file transcription backend. |
 | `granite-2b-plus` | IBM Granite Speech 4.1 2B Plus | Yes | No | Experimental file transcription backend. |
 
+Parakeet and Granite are available only when the service was built with `INSTALL_GRANITE=true` (the published image and the default Compose build leave them out). `GET /asr/providers` reports this as `available`; requests that select an unavailable backend return HTTP 400.
+
 `keyword_bias` is a comma- or newline-separated hint list. It is useful for proper nouns, product names, and technical terms. Backends that do not support keyword hints ignore or do not use them.
 
 ### LLM analysis models
@@ -208,7 +210,7 @@ curl http://localhost:8000/health
 
 ### `GET /asr/providers`
 
-Returns the ASR backends shown in the UI.
+Returns the ASR backends shown in the UI. `available` is `false` when the backend's optional dependencies are not installed; the UI disables those backends and transcription requests that select them return HTTP 400.
 
 ```bash
 curl http://localhost:8000/asr/providers
@@ -224,7 +226,8 @@ Example response:
     "description": "Default faster-whisper backend. Keyword hints are passed as hotwords.",
     "experimental": false,
     "supports_keywords": true,
-    "supports_streaming": true
+    "supports_streaming": true,
+    "available": true
   },
   {
     "id": "parakeet-tdt-0.6b-v3",
@@ -232,7 +235,8 @@ Example response:
     "description": "Experimental multilingual NVIDIA Parakeet backend via Transformers.",
     "experimental": true,
     "supports_keywords": false,
-    "supports_streaming": false
+    "supports_streaming": false,
+    "available": false
   }
 ]
 ```
@@ -727,7 +731,7 @@ Standard FastAPI validation errors use HTTP `422`. Application-level errors gene
 
 | Status | Common cause |
 |---:|---|
-| `400` | Invalid transcription language, format, ASR backend, task, chunk index, upload source combination, or unsupported file type |
+| `400` | Invalid transcription language, format, ASR backend (unknown or not installed), task, chunk index, upload source combination, or unsupported file type |
 | `409` | Upload session is already completed |
 | `413` | Direct upload or chunk is too large |
 | `422` | FFmpeg/audio extraction failed or FastAPI request validation failed |
