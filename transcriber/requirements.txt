@@ -16,6 +16,8 @@ aiofiles>=25.1.0
 # Audio processing for live transcription
 # Numba (via librosa in the optional ASR stack) caps NumPy; 0.68.x allows <2.6.
 numpy>=2.5.4,<2.6
+# Silero VAD runs through ONNX Runtime on CPU (faster-whisper also needs <2).
+onnxruntime>=1.32.0,<2
 
 # VAD and optional ASR audio I/O use native TorchAudio extensions.
 # TorchAudio 2.11.1 supports Torch 2.11+, but its native extension must match

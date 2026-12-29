@@ -43,8 +43,9 @@ ENV HF_HUB_DISABLE_XET=1
 
 RUN python -c "from faster_whisper import WhisperModel; WhisperModel('deepdml/faster-whisper-large-v3-turbo-ct2', device='cpu', compute_type='int8', download_root='/models')"
 
-# Pre-download Silero VAD model for smart chunking
-RUN python -c "import torch; torch.hub.load('snakers4/silero-vad', 'silero_vad', trust_repo=True, force_reload=False)"
+# Pre-download Silero VAD and load its ONNX model once so a broken runtime
+# fails the build instead of the first live session
+RUN python -c "import torch; torch.hub.load('snakers4/silero-vad', 'silero_vad', trust_repo=True, force_reload=False, onnx=True, force_onnx_cpu=True)"
 
 # Copy application code
 COPY app/ ./app/
