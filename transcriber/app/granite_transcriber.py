@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
+from .hf_cache import load_cached_first
+
 MODEL_IDS = {
     "granite-2b": "ibm-granite/granite-speech-4.1-2b",
     "granite-2b-plus": "ibm-granite/granite-speech-4.1-2b-plus",
@@ -82,22 +84,27 @@ def _load_bundle(provider: str) -> _GraniteBundle:
         dtype = torch.float32
 
     try:
-        processor = AutoProcessor.from_pretrained(model_id)
+        processor = load_cached_first(AutoProcessor.from_pretrained, model_id)
         tokenizer = processor.tokenizer
-        model = AutoModelForSpeechSeq2Seq.from_pretrained(
+        # Hub kernels are off: the default Liger RMSNorm kernel compiles a Triton
+        # helper at first use, which fails without Python headers in the image.
+        model = load_cached_first(
+            AutoModelForSpeechSeq2Seq.from_pretrained,
             model_id,
             device_map=device,
             dtype=dtype,
+            use_kernels=False,
         )
     except TypeError:
         # Older transformers used torch_dtype. Keep this fallback while Granite
         # support is still settling across released versions.
-        model = AutoModelForSpeechSeq2Seq.from_pretrained(
+        model = load_cached_first(
+            AutoModelForSpeechSeq2Seq.from_pretrained,
             model_id,
             device_map=device,
             torch_dtype=dtype,
         )
-        processor = AutoProcessor.from_pretrained(model_id)
+        processor = load_cached_first(AutoProcessor.from_pretrained, model_id)
         tokenizer = processor.tokenizer
     except Exception as exc:
         raise RuntimeError(

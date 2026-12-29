@@ -6,6 +6,8 @@ from typing import Any, Generator, Sequence
 
 from faster_whisper import WhisperModel
 
+from .hf_cache import load_cached_first
+
 # Model configuration
 MODEL_ID = "deepdml/faster-whisper-large-v3-turbo-ct2"
 MODELS_DIR = os.environ.get("HF_HOME", "/models")
@@ -68,7 +70,8 @@ def get_model() -> WhisperModel:
     global _model
     if _model is None:
         print(f"Loading model: {MODEL_ID}")
-        _model = WhisperModel(
+        _model = load_cached_first(
+            WhisperModel,
             MODEL_ID,
             device="cuda",
             compute_type="float16",
