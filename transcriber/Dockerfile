@@ -24,16 +24,16 @@ WORKDIR /app
 
 # Copy requirements first for better caching
 COPY requirements.txt .
-COPY requirements-granite.txt .
+COPY requirements-optional-asr.txt .
 
 # Install Python dependencies
 RUN pip install --no-cache-dir --break-system-packages -r requirements.txt
 
-# Optional experimental Cohere Nano, Parakeet, and Granite Speech backends. They
-# need PyTorch and Transformers, so they are kept out of the default image.
-ARG INSTALL_GRANITE=false
-RUN if [ "$INSTALL_GRANITE" = "true" ]; then \
-        pip install --no-cache-dir --break-system-packages -r requirements-granite.txt; \
+# Optional Cohere Nano and Parakeet backends. They need PyTorch and
+# Transformers, so they are kept out of the default image.
+ARG INSTALL_OPTIONAL_ASR=false
+RUN if [ "$INSTALL_OPTIONAL_ASR" = "true" ]; then \
+        pip install --no-cache-dir --break-system-packages -r requirements-optional-asr.txt; \
     fi
 
 # Pre-download the Whisper model during build for fast startup

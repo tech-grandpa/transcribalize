@@ -24,7 +24,7 @@ def _load_bundle():
     except ImportError as exc:
         raise RuntimeError(
             "Cohere Transcribe 2 Nano requires Transformers >= 5.27 and TorchAudio. "
-            "Install requirements-granite.txt or rebuild with INSTALL_GRANITE=true."
+            "Install requirements-optional-asr.txt or rebuild with INSTALL_OPTIONAL_ASR=true."
         ) from exc
 
     device = "cuda" if torch.cuda.is_available() else "cpu"

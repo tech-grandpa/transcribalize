@@ -30,7 +30,6 @@ def main_module(tmp_path, monkeypatch):
         "app.main",
         "app.transcriber",
         "app.asr_providers",
-        "app.granite_transcriber",
         "app.llm",
         "app.live_transcription",
     ]:
@@ -406,7 +405,7 @@ def test_whisper_long_form_decode_options_reduce_repetition_risk(main_module):
     segments, info = transcriber.transcribe(
         Path("/tmp/sample.wav"),
         language="de",
-        keyword_bias=["Granite", "Watson"],
+        keyword_bias=["Kubernetes", "Watson"],
     )
 
     assert segments == [{"start": 0.0, "end": 1.0, "text": "Hallo Welt"}]
@@ -419,7 +418,7 @@ def test_whisper_long_form_decode_options_reduce_repetition_risk(main_module):
     assert kwargs["log_prob_threshold"] == -1.0
     assert kwargs["no_speech_threshold"] == 0.6
     assert kwargs["vad_filter"] is True
-    assert kwargs["hotwords"] == "Granite, Watson"
+    assert kwargs["hotwords"] == "Kubernetes, Watson"
     assert "initial_prompt" not in kwargs
 
     list(transcriber.transcribe_stream(Path("/tmp/sample.wav"), language="auto"))
@@ -438,33 +437,30 @@ def test_asr_provider_list_and_keyword_parsing(client, monkeypatch):
     assert response.status_code == 200
     providers = response.json()
     ids = [item["id"] for item in providers]
-    assert ids == ["whisper", "cohere-transcribe-2.0-nano", "parakeet-tdt-0.6b-v3", "granite-2b", "granite-2b-plus"]
+    assert ids == ["whisper", "cohere-transcribe-2.0-nano", "parakeet-tdt-0.6b-v3"]
     by_id = {item["id"]: item for item in providers}
     nano = by_id["cohere-transcribe-2.0-nano"]
     assert nano["supports_word_timestamps"] is True
     assert not nano["supports_keywords"] and not nano["supports_streaming"]
     assert by_id["whisper"]["supports_word_timestamps"] is False
-    assert by_id["parakeet-tdt-0.6b-v3"]["experimental"] is True
-    assert by_id["granite-2b"]["experimental"] is True
+    assert not any(item["experimental"] for item in providers)
     assert {item["id"]: item["available"] for item in providers} == {
         "whisper": True,
         "cohere-transcribe-2.0-nano": False,
         "parakeet-tdt-0.6b-v3": False,
-        "granite-2b": False,
-        "granite-2b-plus": False,
     }
 
     monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: True)
     assert all(item["available"] for item in client.get("/asr/providers").json())
 
-    assert parse_keyword_bias("Granite, Watson\nOpenAI\r\nGranite") == [
-        "Granite",
+    assert parse_keyword_bias("Kubernetes, Watson\nOpenAI\r\nkubernetes") == [
+        "Kubernetes",
         "Watson",
         "OpenAI",
     ]
     assert build_whisper_initial_prompt([]) is None
-    assert build_whisper_initial_prompt(["Granite", "Watson"]) == (
-        "Terms that may appear in this audio: Granite, Watson"
+    assert build_whisper_initial_prompt(["Kubernetes", "Watson"]) == (
+        "Terms that may appear in this audio: Kubernetes, Watson"
     )
 
 
@@ -481,7 +477,7 @@ def test_transcribe_passes_selected_asr_backend_and_keywords(client, main_module
     def fake_transcribe_file(audio_path, provider="whisper", language="auto", keyword_bias=None, word_timestamps=False):
         calls.append((provider, language, keyword_bias))
         return (
-            [{"start": 0.0, "end": 0.25, "text": "IBM Granite"}],
+            [{"start": 0.0, "end": 0.25, "text": "IBM Watson"}],
             {"language": language, "language_probability": None, "duration": 0.25},
         )
 
@@ -494,14 +490,14 @@ def test_transcribe_passes_selected_asr_backend_and_keywords(client, main_module
                 "language": "de",
                 "format": "text",
                 "asr_backend": "parakeet-tdt-0.6b-v3",
-                "keyword_bias": "IBM, Granite\nWatson",
+                "keyword_bias": "IBM, Kubernetes\nWatson",
             },
             files={"file": (sample_path.name, handle.read(), "audio/wav")},
         )
 
     assert response.status_code == 200
-    assert response.text == "IBM Granite"
-    assert calls == [("parakeet-tdt-0.6b-v3", "de", ["IBM", "Granite", "Watson"])]
+    assert response.text == "IBM Watson"
+    assert calls == [("parakeet-tdt-0.6b-v3", "de", ["IBM", "Kubernetes", "Watson"])]
 
 
 @pytest.fixture()
@@ -665,12 +661,13 @@ def test_parakeet_audio_chunking_limits_inference_window(main_module):
     ]
 
 
-def test_invalid_asr_backend_returns_400(client, tmp_path):
+@pytest.mark.parametrize("backend", ["not-real", "granite-2b", "granite-2b-plus"])
+def test_invalid_asr_backend_returns_400(client, tmp_path, backend):
     sample_path = _make_sample_wav(tmp_path / "sample.wav")
     with sample_path.open("rb") as handle:
         response = client.post(
             "/transcribe",
-            data={"asr_backend": "not-real"},
+            data={"asr_backend": backend},
             files={"file": (sample_path.name, handle.read(), "audio/wav")},
         )
 
@@ -691,14 +688,14 @@ def test_uninstalled_asr_backend_returns_400(client, main_module, tmp_path, monk
     with sample_path.open("rb") as handle:
         response = client.post(
             "/transcribe",
-            data={"asr_backend": "granite-2b"},
+            data={"asr_backend": "parakeet-tdt-0.6b-v3"},
             files={"file": (sample_path.name, handle.read(), "audio/wav")},
         )
 
     assert response.status_code == 400
     detail = response.json()["detail"]
-    assert "granite-2b is not installed" in detail
-    assert "INSTALL_GRANITE=true" in detail
+    assert "parakeet-tdt-0.6b-v3 is not installed" in detail
+    assert "INSTALL_OPTIONAL_ASR=true" in detail
 
 
 def test_default_asr_backend_falls_back_to_whisper(main_module, monkeypatch):
@@ -730,15 +727,3 @@ def test_optional_backend_detection_checks_each_module(main_module, monkeypatch)
     finally:
         asr_providers.optional_backends_installed.cache_clear()
     assert looked_up == ["torch", "torchaudio", "transformers"]
-
-
-def test_granite_prompt_builder_keeps_keyword_format():
-    from app.granite_transcriber import build_granite_prompt
-
-    assert build_granite_prompt(["IBM", "Watson"], provider="granite-2b") == (
-        "<|audio|>transcribe the speech with proper punctuation and capitalization. "
-        "Keywords: IBM, Watson"
-    )
-    assert build_granite_prompt(["OpenShift"], provider="granite-2b-plus") == (
-        "<|audio|> can you transcribe the speech into a written format? Keywords: OpenShift"
-    )

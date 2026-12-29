@@ -41,7 +41,7 @@ faster-whisper large-v3-turbo
 final transcript messages
 ```
 
-Live transcription always uses the shared Whisper model. File-only ASR choices such as Parakeet and Granite do not affect live sessions.
+Live transcription always uses the shared Whisper model. File-only ASR choices such as Nano and Parakeet do not affect live sessions.
 
 The server's `SmartChunker` waits for speech boundaries where possible. Its current defaults are:
 

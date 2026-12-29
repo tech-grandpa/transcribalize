@@ -1,4 +1,4 @@
-"""Experimental NVIDIA Parakeet TDT batch transcription backend.
+"""NVIDIA Parakeet TDT batch transcription backend.
 
 The heavy imports stay inside this module so the default Whisper service remains
 importable when optional Transformers/torch audio dependencies are not installed.
@@ -34,8 +34,8 @@ _bundle: _ParakeetBundle | None = None
 def _dependency_error(exc: ImportError) -> RuntimeError:
     return RuntimeError(
         "NVIDIA Parakeet dependencies are not installed. Install the optional ASR extras with "
-        "`pip install -r requirements-granite.txt` inside the transcriber service, or rebuild "
-        "the Docker image with `--build-arg INSTALL_GRANITE=true`. Original import error: "
+        "`pip install -r requirements-optional-asr.txt` inside the transcriber service, or rebuild "
+        "the Docker image with `--build-arg INSTALL_OPTIONAL_ASR=true`. Original import error: "
         f"{exc}"
     )
 
@@ -80,8 +80,8 @@ def _load_bundle() -> _ParakeetBundle:
     except Exception as exc:
         raise RuntimeError(
             f"Failed to load {MODEL_ID}. Parakeet v3 needs the optional ASR dependencies "
-            "from `requirements-granite.txt` (including recent Transformers and librosa); "
-            "rebuild the Docker image with `INSTALL_GRANITE=true`. "
+            "from `requirements-optional-asr.txt` (including recent Transformers and librosa); "
+            "rebuild the Docker image with `INSTALL_OPTIONAL_ASR=true`. "
             f"Original error: {exc}"
         ) from exc
 
