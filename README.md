@@ -40,7 +40,7 @@ The supported Docker path requires:
 - enough disk space for the container image and selected model caches
 - outbound network access while building the image and downloading model artifacts
 
-The default Whisper implementation uses CUDA with `float16`; it does not fall back to CPU. Granite and Parakeet can select CPU in their Python integrations, but the supplied Compose deployment is built and tested as an NVIDIA GPU service.
+The default Whisper implementation uses CUDA with `float16` and requires a GPU. Nano, Granite, and Parakeet can select CPU in their Python integrations, but the supplied Compose deployment is built and tested as an NVIDIA GPU service.
 
 Transcribalize has no built-in login or API authentication. Do not expose it directly to the internet. Put public deployments behind TLS, authentication, rate limits, and reverse-proxy request limits.
 
@@ -58,7 +58,7 @@ docker run -d \
   ghcr.io/tech-grandpa/transcribalize:0.1.0
 ```
 
-The image is published for `linux/amd64` and includes the Whisper backend and model. It does not include the experimental Parakeet and Granite backends; to use them, [build from source](#build-from-source) with `INSTALL_GRANITE=true`. The named volume preserves downloaded model data across container replacements. Add `--env-file /path/to/transcribalize.env` before the image name to enable optional LLM analysis with your own provider configuration.
+The image is published for `linux/amd64` and includes the Whisper backend and model. It does not include the experimental Cohere Transcribe 2 Nano, Parakeet, and Granite backends; to use them, [build from source](#build-from-source) with `INSTALL_GRANITE=true`. The named volume preserves downloaded model data across container replacements. Add `--env-file /path/to/transcribalize.env` before the image name to enable optional LLM analysis with your own provider configuration.
 
 Published release tags include `0.1.0`, the rolling `0.1` and `0` aliases, and `latest`. Production deployments should prefer the full version tag or the immutable digest shown by the package registry.
 
@@ -94,7 +94,7 @@ cd transcribalize
 docker compose -f transcriber/docker-compose.yml up --build
 ```
 
-The default build includes only the Whisper backend. To add the experimental Parakeet and Granite backends, set `INSTALL_GRANITE=true` for the build. They need PyTorch and Transformers, which add several gigabytes to the image:
+The default build includes only the Whisper backend. To add the experimental Cohere Transcribe 2 Nano, Parakeet, and Granite backends, set `INSTALL_GRANITE=true` for the build. They need PyTorch and Transformers, which add several gigabytes to the image:
 
 ```bash
 INSTALL_GRANITE=true docker compose -f transcriber/docker-compose.yml up --build
@@ -137,13 +137,18 @@ Discover the running service's backend metadata at `GET /asr/providers`.
 | Backend ID | Model | File transcription | Live | Keyword hints | Notes |
 |---|---|---:|---:|---:|---|
 | `whisper` | faster-whisper large-v3-turbo | Yes | Yes | Yes | Default backend; supports incremental segment progress |
+| `cohere-transcribe-2.0-nano` | Cohere Transcribe 2 Nano | Yes | No | No | Experimental local backend with optional word timestamps |
 | `parakeet-tdt-0.6b-v3` | NVIDIA Parakeet TDT 0.6B v3 | Yes | No | No | Experimental multilingual backend; processes files in configurable chunks |
 | `granite-2b` | IBM Granite Speech 4.1 2B | Yes | No | Yes | Experimental; returns file results after model generation |
 | `granite-2b-plus` | IBM Granite Speech 4.1 2B Plus | Yes | No | Yes | Experimental; currently exposed as plain file transcription |
 
-Parakeet and Granite need the optional dependencies in `transcriber/requirements-granite.txt`. The published image and the default Compose build leave them out; build with `INSTALL_GRANITE=true` to include them. The repository's deployment workflow and `scripts/deploy.sh` include them by default. Without them, `GET /asr/providers` reports those backends with `"available": false`, the UI disables them, and file-transcription requests that select them return HTTP 400. If `ASR_BACKEND` names an unavailable backend, the service uses Whisper as its default. Model weights are downloaded when a backend is first selected and cached in the same persistent model volume.
+Nano, Parakeet, and Granite need the optional dependencies in `transcriber/requirements-granite.txt`. The published image and the default Compose build leave them out; build with `INSTALL_GRANITE=true` to include them. The repository's deployment workflow and `scripts/deploy.sh` include them by default. Without them, `GET /asr/providers` reports those backends with `"available": false`, the UI disables them, and file-transcription requests that select them return HTTP 400. If `ASR_BACKEND` names an unavailable backend, the service uses Whisper as its default. Model weights are downloaded when a backend is first selected and cached in the same persistent model volume.
 
-File-transcription endpoints accept `auto`, `en`, and `de` as language values. Whisper uses the selection; the current Granite and Parakeet integrations do not force recognition language. Keyword hints can be separated by commas or newlines. Whisper receives them as hotwords, Granite receives them as prompt keywords, and Parakeet ignores them.
+To use [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), [build from source](#build-from-source) with `INSTALL_GRANITE=true` and select **Cohere Transcribe 2 Nano** under **ASR Backend** in File mode. Check **Include word timestamps** to see start and end times in a separate **Word timestamps** tab. You can copy that tab or include it in **Download All**. The browser remembers the setting, which defaults to off. Analysis tasks receive the transcript without timing data.
+
+The supplied Compose configuration installs the optional Transformers dependencies used by Nano, Parakeet, and Granite. Their model weights are downloaded when first selected and cached in the same persistent model volume.
+
+File-transcription endpoints accept `auto`, `en`, and `de` as language values. Whisper and Nano use the selection. Granite and Parakeet do not force recognition language. Keyword hints can be separated by commas or newlines. Whisper receives them as hotwords and Granite receives them as prompt keywords. Nano and Parakeet ignore them.
 
 ### Supported media
 
@@ -287,6 +292,7 @@ The main components are:
 - [`transcriber/app/main.py`](transcriber/app/main.py): routes, upload handling, workflow orchestration, and UI security headers
 - [`transcriber/app/asr_providers.py`](transcriber/app/asr_providers.py): file-ASR registry and provider selection
 - [`transcriber/app/transcriber.py`](transcriber/app/transcriber.py): faster-whisper integration
+- [`transcriber/app/cohere_transcriber.py`](transcriber/app/cohere_transcriber.py) runs Cohere Transcribe 2 Nano and aligns words
 - [`transcriber/app/parakeet_transcriber.py`](transcriber/app/parakeet_transcriber.py): NVIDIA Parakeet file transcription
 - [`transcriber/app/granite_transcriber.py`](transcriber/app/granite_transcriber.py): experimental Granite Speech integration
 - [`transcriber/app/live_transcription.py`](transcriber/app/live_transcription.py): WebSocket sessions and VAD-based live chunking

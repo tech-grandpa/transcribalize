@@ -5,10 +5,9 @@ from typing import Any
 
 def format_timestamp_srt(seconds: float) -> str:
     """Format timestamp for SRT (HH:MM:SS,mmm)."""
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    secs = int(seconds % 60)
-    millis = int((seconds % 1) * 1000)
+    total_seconds, millis = divmod(round(seconds * 1000), 1000)
+    minutes, secs = divmod(total_seconds, 60)
+    hours, minutes = divmod(minutes, 60)
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
 
@@ -101,6 +100,7 @@ def format_json(segments: list[dict[str, Any]], info: dict[str, Any]) -> dict[st
         "language_probability": info.get("language_probability"),
         "duration": info.get("duration"),
         "text": format_text(segments),
+        **({"words": info["words"]} if "words" in info else {}),
         "segments": [
             {
                 "id": i,
@@ -111,3 +111,27 @@ def format_json(segments: list[dict[str, Any]], info: dict[str, Any]) -> dict[st
             for i, seg in enumerate(segments)
         ],
     }
+
+
+def format_transcription(
+    segments: list[dict[str, Any]], info: dict[str, Any], output_format: str
+) -> str | dict[str, Any]:
+    """Format the same result for direct responses and the final SSE event."""
+    if output_format == "json":
+        return format_json(segments, info)
+    if output_format == "srt":
+        return format_srt(info.get("words", segments))
+
+    text = format_markdown(segments) if output_format == "markdown" else format_text(segments)
+    if not info.get("words"):
+        return text
+
+    # Keep the original text, including any words the model could not align.
+    lines = []
+    for word in info["words"]:
+        start = format_timestamp_srt(word["start"]).replace(",", ".")
+        end = format_timestamp_srt(word["end"]).replace(",", ".")
+        lines.append(f"[{start} – {end}] {word['text']}")
+    if output_format == "markdown":
+        return text + "\n\n## Word timestamps\n\n" + "  \n".join(lines)
+    return text + "\n\n" + "\n".join(lines)

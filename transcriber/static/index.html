@@ -821,7 +821,7 @@
                         </select>
                     </div>
                     <div class="field">
-                        <label>ASR Backend</label>
+                        <label for="asrBackend">ASR Backend</label>
                         <select id="asrBackend">
                             <option value="whisper">Whisper large-v3 turbo</option>
                         </select>
@@ -834,8 +834,14 @@
                     </div>
                 </div>
                 <div class="field" style="margin-top: 0.85rem;">
-                    <label>Keyword Biasing</label>
+                    <label for="keywordBias">Keyword Biasing</label>
                     <textarea class="keyword-field" id="keywordBias" placeholder="Names, acronyms, product terms"></textarea>
+                </div>
+                <div id="timestampOpts" style="margin-top: 0.85rem;" hidden>
+                    <label style="cursor: pointer; font-size: 0.85rem;">
+                        <input type="checkbox" id="wordTimestamps" style="accent-color: var(--accent);">
+                        Include word timestamps
+                    </label>
                 </div>
                 <div class="grid-2" id="analysisOpts" style="margin-top: 0.85rem; display: none;">
                     <div class="field">
@@ -1101,6 +1107,7 @@
         const batchLang = $('#batchLang');
         const asrBackend = $('#asrBackend');
         const keywordBias = $('#keywordBias');
+        const wordTimestamps = $('#wordTimestamps');
         const batchModel = $('#batchModel');
         const outputLang = $('#outputLang');
         const analysisOpts = $('#analysisOpts');
@@ -1127,7 +1134,7 @@
         };
 
         let taskNames = {
-            transcript: 'Transcript', improve: 'Improved', summary: 'Summary',
+            transcript: 'Transcript', timestamps: 'Word timestamps', improve: 'Improved', summary: 'Summary',
             keypoints: 'Key Points', concepts: 'Concepts', tasks: 'Action Items'
         };
         let taskPreconditions = {}; // { task_id: precondition_task_id_or_null }
@@ -1138,6 +1145,7 @@
                 language: batchLang.value,
                 asrBackend: asrBackend.value,
                 keywordBias: keywordBias.value,
+                wordTimestamps: wordTimestamps.checked,
                 model: batchModel.value,
                 outputLanguage: outputLang.value,
                 tasks: getSelectedTasks()
@@ -1150,6 +1158,7 @@
                 if (!p) return;
                 if (p.language) batchLang.value = p.language;
                 if (p.asrBackend) asrBackend.value = p.asrBackend;
+                wordTimestamps.checked = p.wordTimestamps === true;
                 if (p.keywordBias) keywordBias.value = p.keywordBias;
                 if (p.model !== undefined) window._savedModel = p.model;
                 if (p.outputLanguage) outputLang.value = p.outputLanguage;
@@ -1209,6 +1218,14 @@
             } catch(e) { console.error('Failed to load models:', e); }
         }
 
+        function updateASROptions() {
+            const capabilities = asrBackend.selectedOptions[0]?.dataset;
+            wordTimestamps.disabled = capabilities?.wordTimestamps !== 'true';
+            $('#timestampOpts').hidden = wordTimestamps.disabled;
+            keywordBias.disabled = capabilities?.keywords === 'false';
+            keywordBias.closest('.field').hidden = keywordBias.disabled;
+        }
+
         async function loadASRProviders() {
             try {
                 const providers = await (await fetch('/asr/providers')).json();
@@ -1216,6 +1233,8 @@
                 providers.forEach(p => {
                     const o = document.createElement('option');
                     o.value = p.id;
+                    o.dataset.wordTimestamps = p.supports_word_timestamps;
+                    o.dataset.keywords = p.supports_keywords;
                     o.textContent = p.experimental ? `${p.name} (experimental)` : p.name;
                     if (p.available === false) {
                         o.disabled = true;
@@ -1233,6 +1252,8 @@
                 }
             } catch(e) {
                 console.warn('Failed to load ASR providers:', e);
+            } finally {
+                updateASROptions();
             }
         }
 
@@ -1349,7 +1370,11 @@
         };
 
         batchLang.onchange = savePrefs;
-        asrBackend.onchange = savePrefs;
+        asrBackend.onchange = () => {
+            updateASROptions();
+            savePrefs();
+        };
+        wordTimestamps.onchange = savePrefs;
         keywordBias.oninput = savePrefs;
         outputLang.onchange = savePrefs;
 
@@ -1599,7 +1624,7 @@
             if (p) {
                 if (batchCurrentTab === id) p.classList.add('active');
                 const body = p.querySelector('.tab-body');
-                if (id === 'transcript') {
+                if (id === 'transcript' || id === 'timestamps') {
                     body.innerHTML = `<pre>${esc(text)}</pre>`;
                 } else {
                     body.innerHTML = `<div class="md">${DOMPurify.sanitize(marked.parse(text), MARKDOWN_SANITIZE_CONFIG)}</div>`;
@@ -1619,8 +1644,11 @@
         };
 
         downloadAllBtn.onclick = () => {
-            const order = ['transcript', 'improve', 'summary', 'keypoints', 'concepts', 'tasks'];
-            const content = order.filter(k => batchResults[k]).map(k => `# ${taskNames[k] || k}\n\n${batchResults[k]}`).join('\n\n---\n\n');
+            const order = ['transcript', 'timestamps', 'improve', 'summary', 'keypoints', 'concepts', 'tasks'];
+            const content = order.filter(k => batchResults[k]).map(k => {
+                const text = k === 'timestamps' ? batchResults[k].replaceAll('\n', '  \n') : batchResults[k];
+                return `# ${taskNames[k] || k}\n\n${text}`;
+            }).join('\n\n---\n\n');
             const blob = new Blob([content], { type: 'text/markdown' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -1639,7 +1667,8 @@
             progressSection.classList.add('visible');
             analyzeBtn.disabled = true;
             batchResults = {};
-            pendingTasks = ['transcript', ...tasks];
+            const includeTimes = wordTimestamps.checked && !wordTimestamps.disabled;
+            pendingTasks = ['transcript', ...(includeTimes ? ['timestamps'] : []), ...tasks];
 
             const uploadMode = describeUploadMode(selectedFile);
             const badges = tasks.map(t => `<span class="badge" data-task="${t}"><span class="mini-spin"></span>${taskNames[t] || t}</span>`).join('');
@@ -1658,6 +1687,17 @@
             const preconditionsMap = {};
             tasks.forEach(id => { preconditionsMap[id] = taskPreconditions[id] || null; });
 
+            const fd = new FormData();
+            fd.append('language', batchLang.value);
+            fd.append('asr_backend', asrBackend.value);
+            if (!keywordBias.disabled) fd.append('keyword_bias', keywordBias.value);
+            if (includeTimes) fd.append('word_timestamps', 'true');
+            fd.append('output_language', outputLang.value);
+            fd.append('model', model);
+            fd.append('custom_tasks', JSON.stringify(customToSend));
+            fd.append('preconditions', JSON.stringify(preconditionsMap));
+            tasks.forEach(t => fd.append('tasks', t));
+
             try {
                 if (isChunkedUpload(selectedFile)) {
                     const uploadId = await uploadLargeFileInChunks(selectedFile);
@@ -1665,16 +1705,7 @@
                     if (uploadBadge) { uploadBadge.classList.remove('active'); uploadBadge.classList.add('done'); }
                     setProgressDetails('Upload complete, starting transcription…', `${formatBytes(selectedFile.size)} uploaded in chunks`, 100);
 
-                    const fd = new FormData();
                     fd.append('upload_id', uploadId);
-                    fd.append('language', batchLang.value);
-                    fd.append('asr_backend', asrBackend.value);
-                    fd.append('keyword_bias', keywordBias.value);
-                    fd.append('output_language', outputLang.value);
-                    fd.append('model', model);
-                    fd.append('custom_tasks', JSON.stringify(customToSend));
-                    fd.append('preconditions', JSON.stringify(preconditionsMap));
-                    tasks.forEach(t => fd.append('tasks', t));
 
                     const res = await fetch('/analyze/stream', { method: 'POST', body: fd });
                     if (!res.ok) {
@@ -1698,16 +1729,7 @@
                     }
                     if (buf.trim()) parseSSEBlock(buf, handleSSE);
                 } else {
-                    const fd = new FormData();
                     fd.append('file', selectedFile);
-                    fd.append('language', batchLang.value);
-                    fd.append('asr_backend', asrBackend.value);
-                    fd.append('keyword_bias', keywordBias.value);
-                    fd.append('output_language', outputLang.value);
-                    fd.append('model', model);
-                    fd.append('custom_tasks', JSON.stringify(customToSend));
-                    fd.append('preconditions', JSON.stringify(preconditionsMap));
-                    tasks.forEach(t => fd.append('tasks', t));
 
                     await streamAnalyzeWithXHR(
                         fd,
@@ -1728,6 +1750,15 @@
                 updateAnalyzeBtn();
             }
         };
+
+        function formatWordTime(seconds) {
+            const ms = Math.round(seconds * 1000);
+            const pad = n => String(n).padStart(2, '0');
+            const hours = pad(Math.floor(ms / 3600000));
+            const minutes = pad(Math.floor(ms / 60000) % 60);
+            const secs = pad(Math.floor(ms / 1000) % 60);
+            return `${hours}:${minutes}:${secs}.${String(ms % 1000).padStart(3, '0')}`;
+        }
 
         function handleSSE(d) {
             if (d.type === 'transcribe_start') {
@@ -1750,6 +1781,12 @@
             } else if (d.type === 'transcript') {
                 batchResults.transcript = d.content;
                 setTabContent('transcript', d.content);
+                if (pendingTasks.includes('timestamps')) {
+                    batchResults.timestamps = d.words?.map(word =>
+                        `[${formatWordTime(word.start)} – ${formatWordTime(word.end)}] ${word.text}`
+                    ).join('\n') || 'No words could be aligned.';
+                    setTabContent('timestamps', batchResults.timestamps);
+                }
             } else if (d.type === 'task_start') {
                 if (d.name) taskNames[d.task] = d.name;
                 const b = $(`.badge[data-task="${d.task}"]`, progressBadges);
@@ -2245,6 +2282,7 @@
 
         // ========== INIT ==========
         loadPrefs();
+        updateASROptions();
         loadUploadConfig();
         loadASRProviders();
         loadModels();

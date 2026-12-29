@@ -29,8 +29,8 @@ COPY requirements-granite.txt .
 # Install Python dependencies
 RUN pip install --no-cache-dir --break-system-packages -r requirements.txt
 
-# Optional experimental Parakeet and Granite Speech backends. They need PyTorch
-# and Transformers, so they are kept out of the default image.
+# Optional experimental Cohere Nano, Parakeet, and Granite Speech backends. They
+# need PyTorch and Transformers, so they are kept out of the default image.
 ARG INSTALL_GRANITE=false
 RUN if [ "$INSTALL_GRANITE" = "true" ]; then \
         pip install --no-cache-dir --break-system-packages -r requirements-granite.txt; \

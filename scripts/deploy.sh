@@ -8,7 +8,7 @@ set -euo pipefail
 # Optional environment:
 #   COMPOSE_DIR      - docker compose directory; defaults to $DEPLOY_PATH/transcriber
 #   HEALTH_URL       - health endpoint checked on the deployment target
-#   INSTALL_GRANITE  - include the optional Parakeet and Granite backends;
+#   INSTALL_GRANITE  - include the optional Nano, Parakeet, and Granite backends;
 #                      defaults to true, set to false for a Whisper-only image
 
 : "${DEPLOY_HOST:?Set DEPLOY_HOST to the deployment target host}"

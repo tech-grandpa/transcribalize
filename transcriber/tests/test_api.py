@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import importlib
+import json
 import math
 import shutil
 import struct
 import sys
 import types
 import wave
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -239,7 +242,7 @@ def test_transcribe_endpoint_end_to_end_with_real_wav(client, main_module, tmp_p
 
     sample_path = _make_sample_wav(tmp_path / "sample.wav")
 
-    def fake_transcribe_file(audio_path, provider="whisper", language="auto", keyword_bias=None):
+    def fake_transcribe_file(audio_path, provider="whisper", language="auto", keyword_bias=None, word_timestamps=False):
         assert audio_path.exists()
         assert audio_path.suffix == ".wav"
         assert provider == "whisper"
@@ -283,22 +286,28 @@ def test_direct_upload_limit_returns_clear_error(client, main_module, monkeypatc
     assert "Direct uploads are limited" in response.json()["detail"]
 
 
-def test_chunked_upload_flow_streams_transcript_and_cleans_up(client, main_module, monkeypatch):
+@pytest.mark.parametrize("backend, timed", [("whisper", False), ("cohere-transcribe-2.0-nano", True)])
+def test_chunked_upload_flow_streams_transcript_and_cleans_up(client, main_module, monkeypatch, backend, timed):
     async def fake_transcribe_path_streaming_local(
         input_path,
         filename,
         language="auto",
         asr_backend="whisper",
         keyword_bias=None,
+        word_timestamps=False,
     ):
         assert input_path.exists()
-        assert asr_backend == "whisper"
+        assert asr_backend == backend
+        assert word_timestamps is timed
         assert keyword_bias == []
         yield {"type": "stage", "stage": "extract", "message": "Extracting audio…"}
         yield {"type": "stage", "stage": "transcribe", "message": "Running transcription…"}
         yield {"type": "progress", "percent": 55, "text": "hello"}
         yield {"type": "done", "result": "hello world"}
 
+    from app import asr_providers
+
+    monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: True)
     monkeypatch.setattr(
         main_module,
         "_transcribe_path_streaming_local",
@@ -329,7 +338,7 @@ def test_chunked_upload_flow_streams_transcript_and_cleans_up(client, main_modul
 
     response = client.post(
         "/analyze/stream",
-        data={"upload_id": upload_id, "language": "auto", "output_language": "source", "model": ""},
+        data={"upload_id": upload_id, "asr_backend": backend, "word_timestamps": timed},
     )
     assert response.status_code == 200
     body = response.text
@@ -429,12 +438,17 @@ def test_asr_provider_list_and_keyword_parsing(client, monkeypatch):
     assert response.status_code == 200
     providers = response.json()
     ids = [item["id"] for item in providers]
-    assert ids == ["whisper", "parakeet-tdt-0.6b-v3", "granite-2b", "granite-2b-plus"]
+    assert ids == ["whisper", "cohere-transcribe-2.0-nano", "parakeet-tdt-0.6b-v3", "granite-2b", "granite-2b-plus"]
     by_id = {item["id"]: item for item in providers}
+    nano = by_id["cohere-transcribe-2.0-nano"]
+    assert nano["supports_word_timestamps"] is True
+    assert not nano["supports_keywords"] and not nano["supports_streaming"]
+    assert by_id["whisper"]["supports_word_timestamps"] is False
     assert by_id["parakeet-tdt-0.6b-v3"]["experimental"] is True
     assert by_id["granite-2b"]["experimental"] is True
     assert {item["id"]: item["available"] for item in providers} == {
         "whisper": True,
+        "cohere-transcribe-2.0-nano": False,
         "parakeet-tdt-0.6b-v3": False,
         "granite-2b": False,
         "granite-2b-plus": False,
@@ -464,7 +478,7 @@ def test_transcribe_passes_selected_asr_backend_and_keywords(client, main_module
     sample_path = _make_sample_wav(tmp_path / "sample.wav")
     calls = []
 
-    def fake_transcribe_file(audio_path, provider="whisper", language="auto", keyword_bias=None):
+    def fake_transcribe_file(audio_path, provider="whisper", language="auto", keyword_bias=None, word_timestamps=False):
         calls.append((provider, language, keyword_bias))
         return (
             [{"start": 0.0, "end": 0.25, "text": "IBM Granite"}],
@@ -488,6 +502,127 @@ def test_transcribe_passes_selected_asr_backend_and_keywords(client, main_module
     assert response.status_code == 200
     assert response.text == "IBM Granite"
     assert calls == [("parakeet-tdt-0.6b-v3", "de", ["IBM", "Granite", "Watson"])]
+
+
+@pytest.fixture()
+def nano_model(main_module, monkeypatch):
+    from app import asr_providers, cohere_transcriber
+
+    monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: True)
+
+    processor = Mock()
+    model = Mock(device="cpu", dtype="float32")
+    processor.apply_transcription_request.return_value.to.return_value = {
+        "attention_mask": "mask",
+        "audio_chunk_index": [(0, None)],
+    }
+    model.generate.return_value = SimpleNamespace(sequences="tokens", alignment_logits="logits")
+    processor.decode.return_value = ["Hello world!"]
+    processor.align_word_timestamps.return_value = [{
+        "text": "Hello world!",
+        "chunks": [{"text": "Hello", "timestamp": (0.02, 0.12)}],
+        "unaligned_words": [{"text": "world!", "index": 1}],
+    }]
+    torch = SimpleNamespace(inference_mode=nullcontext)
+    monkeypatch.setattr(cohere_transcriber, "_load_bundle", lambda: (torch, processor, model))
+    return processor, model
+
+
+def test_nano_defaults_to_plain_text_and_auto_detection(tmp_path, nano_model):
+    from app.asr_providers import transcribe_file
+
+    processor, model = nano_model
+    segments, info = transcribe_file(
+        _make_sample_wav(tmp_path / "sample.wav"), provider="cohere-transcribe-2.0-nano", language="auto"
+    )
+    assert segments == [{"start": 0.0, "end": 0.25, "text": "Hello world!"}]
+    assert info["language"] is None
+    assert "words" not in info
+    assert processor.apply_transcription_request.call_args.kwargs["language"] is None
+    assert not model.generate.call_args.kwargs["return_alignment_logits"]
+    assert processor.decode.call_args.kwargs["audio_chunk_index"] == [(0, None)]
+    processor.align_word_timestamps.assert_not_called()
+
+
+def test_nano_times_are_relative_to_file_across_batches(tmp_path, nano_model, monkeypatch):
+    from app import cohere_transcriber
+
+    monkeypatch.setattr(cohere_transcriber, "MAX_BATCH_SECONDS", 6)
+    segments, info = cohere_transcriber.transcribe(
+        _make_sample_wav(tmp_path / "sample.wav", seconds=6.5), language="de", word_timestamps=True
+    )
+    assert len(segments) == 2
+    assert segments[0]["end"] == segments[1]["start"]
+    assert segments[1]["end"] == 6.5
+    assert info["words"][1]["start"] == pytest.approx(segments[1]["start"] + 0.02)
+    assert info["words"][1]["end"] == pytest.approx(segments[1]["start"] + 0.12)
+
+
+@pytest.mark.parametrize("endpoint", ["/transcribe", "/transcribe/stream", "/analyze", "/analyze/stream"])
+def test_nano_word_timestamps(client, main_module, tmp_path, nano_model, monkeypatch, endpoint):
+    processor, model = nano_model
+    analyze = AsyncMock(return_value={"summary": "Example"})
+    monkeypatch.setattr(main_module, "analyze_multiple_tasks", analyze)
+    monkeypatch.setattr(main_module, "extract_audio", shutil.copyfile)
+    monkeypatch.setattr(main_module, "get_audio_duration", lambda _: 0.25)
+    audio = _make_sample_wav(tmp_path / "sample.wav").read_bytes()
+    response = client.post(
+        endpoint,
+        data={"asr_backend": "cohere-transcribe-2.0-nano", "language": "de", "word_timestamps": "true", "format": "json"},
+        files={"file": ("sample.wav", audio)},
+    )
+    assert response.status_code == 200
+    assert processor.apply_transcription_request.call_args.kwargs["language"] == "de"
+    assert model.generate.call_args.kwargs["return_alignment_logits"]
+    processor.align_word_timestamps.assert_called_once_with(
+        ["Hello world!"], "logits", "mask", language="de", audio_chunk_index=[(0, None)]
+    )
+    if endpoint.endswith("/stream"):
+        events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+        if endpoint == "/analyze/stream":
+            result = next(event for event in events if event["type"] == "transcript")
+        else:
+            result = events[-1]["result"]
+    else:
+        result = response.json()
+    assert result["words"] == [{"text": "Hello", "start": 0.02, "end": 0.12}]
+    # Unaligned words remain in the transcript, including the text sent for analysis.
+    key = {"/analyze": "transcript", "/analyze/stream": "content"}.get(endpoint, "text")
+    assert result[key] == "Hello world!"
+    if endpoint == "/analyze":
+        assert analyze.await_args.args[0] == "Hello world!"
+
+
+def test_nano_timestamp_exports(main_module):
+    from app.formatters import format_transcription
+
+    segments = [{"start": 0, "end": 5, "text": "Hello world!"}]
+    info = {"words": [{"text": "Hello", "start": 1.14, "end": 1.58}]}
+    assert format_transcription(segments, info, "srt") == "1\n00:00:01,140 --> 00:00:01,580\nHello\n"
+    for output_format in ("text", "markdown"):
+        result = format_transcription(segments, info, output_format)
+        assert result.startswith("Hello world!")
+        assert "[00:00:01.140 – 00:00:01.580] Hello" in result
+
+
+def test_word_timestamps_require_audio(client, monkeypatch):
+    from app import asr_providers
+
+    monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: True)
+    response = client.post(
+        "/analyze/stream",
+        data={"transcript_text": "Hello", "asr_backend": "cohere-transcribe-2.0-nano", "word_timestamps": "true"},
+    )
+    assert response.status_code == 400
+    assert "require a file" in response.json()["detail"]
+
+
+def test_word_timestamps_require_a_capable_backend(client):
+    response = client.post(
+        "/transcribe", data={"asr_backend": "whisper", "word_timestamps": "true"}, files={"file": ("sample.wav", b"")}
+    )
+    assert response.status_code == 400
+    assert "does not support word timestamps" in response.json()["detail"]
 
 
 def test_asr_provider_routes_parakeet_backend(main_module, monkeypatch):
