@@ -139,7 +139,7 @@ Do not replace this with bare `uvicorn app.main:app`, `--ws auto`, or
 images are unchanged; rebuild and restart to pick up this mitigation. Compose
 inherits the Dockerfile command, but custom commands must retain `--ws` above.
 
-Uvicorn 0.54.0 has no fragment-count setting. `--ws-max-size` only limits bytes,
+Uvicorn 0.56.0 has no fragment-count setting. `--ws-max-size` only limits bytes,
 so empty fragments bypass it. `--ws-max-queue` is a completed-message queue
 setting for the legacy protocol, not a SansIO fragment limit. ASGI handlers see
 only complete messages and cannot enforce this bound. The adapter uses Uvicorn's
@@ -147,7 +147,7 @@ custom protocol selection rather than monkey-patching or switching to the
 deprecated legacy WebSocket implementation.
 
 The overridden handlers and `frames` list are Uvicorn internals, not a stable
-extension API. Production and test requirements pin Uvicorn exactly to 0.54.0.
+extension API. Production and test requirements pin Uvicorn exactly to 0.56.0.
 Every Uvicorn update, including a patch release, must be an explicit dependency
 change that inspects the SansIO handlers and runs `pytest -q transcriber/tests`
 from the repository root before the pin moves. Replace the adapter with an
@@ -155,7 +155,7 @@ upstream fragment-count setting when one becomes available. The wire tests read
 the protocol selection from the Dockerfile so accidentally removing the flag
 fails CI.
 
-The adapter has been validated on Python 3.12 with Uvicorn 0.54.0 and
+The adapter has been validated on Python 3.12 with Uvicorn 0.56.0 and
 websockets 16.0 and 17.4. Upgrading websockets alone does not fix Uvicorn's
 assembly list: the high-level websockets Assembler fragment cap, including
 `WEBSOCKETS_MAX_FRAGMENTS`, does not control this SansIO path.
@@ -192,7 +192,7 @@ response still ends without an explicit close frame, observed as code 1006.
 This change does not alter that application behavior.
 
 References: [Uvicorn settings](https://uvicorn.dev/settings/) and
-[Uvicorn 0.54.0 SansIO implementation](https://github.com/Kludex/uvicorn/blob/0.54.0/uvicorn/protocols/websockets/websockets_sansio_impl.py).
+[Uvicorn 0.56.0 SansIO implementation](https://github.com/Kludex/uvicorn/blob/0.56.0/uvicorn/protocols/websockets/websockets_sansio_impl.py).
 
 ## How to update the service
 

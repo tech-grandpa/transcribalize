@@ -16,7 +16,7 @@
 torch==2.15.0
 torchaudio==2.11.1
 transformers>=5.22.1
-accelerate>=1.15.0
+accelerate>=1.16.0
 soundfile>=0.14.0
-torchcodec>=0.17.0
+torchcodec>=1.0.0
 librosa>=1.0.0

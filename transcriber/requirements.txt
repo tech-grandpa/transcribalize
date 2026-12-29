@@ -4,9 +4,9 @@
 faster-whisper>=1.2.1
 
 # Web framework
-fastapi>=0.162.4
+fastapi>=0.166.0
 # The fragment-limit adapter uses private SansIO internals; test before changing.
-uvicorn==0.54.0
+uvicorn==0.56.0
 python-multipart>=0.0.33
 websockets>=17.4
 
@@ -21,4 +21,4 @@ numpy>=2.5.4,<2.6
 onnxruntime>=1.32.0,<2
 
 # LLM analysis (OpenRouter via LiteLLM)
-litellm>=1.106.6
+litellm>=1.113.0
