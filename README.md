@@ -282,6 +282,7 @@ The main components are:
 - [`transcriber/app/parakeet_transcriber.py`](transcriber/app/parakeet_transcriber.py): NVIDIA Parakeet file transcription
 - [`transcriber/app/granite_transcriber.py`](transcriber/app/granite_transcriber.py): experimental Granite Speech integration
 - [`transcriber/app/live_transcription.py`](transcriber/app/live_transcription.py): WebSocket sessions and VAD-based live chunking
+- [`transcriber/app/vad.py`](transcriber/app/vad.py): Silero VAD chunker, run through ONNX Runtime with the model vendored in `app/assets/`
 - [`transcriber/app/llm.py`](transcriber/app/llm.py): optional LiteLLM analysis
 - [`transcriber/static/`](transcriber/static/): browser application and vendored Markdown/sanitizer assets
 

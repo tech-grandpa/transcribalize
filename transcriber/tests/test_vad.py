@@ -1,10 +1,11 @@
-"""Per-session Silero VAD state.
+"""Per-session Silero VAD state and the vendored Silero model.
 
 The real ONNX session is stateless: the caller passes the recurrent state and
-audio context in and gets the next state back. These tests use a deterministic
-stand-in with the same contract, so they run without PyTorch or ONNX Runtime.
+audio context in and gets the next state back. Most tests use a deterministic
+stand-in with the same contract; the last ones run the vendored model.
 """
 
+import hashlib
 from pathlib import Path
 import sys
 
@@ -123,3 +124,58 @@ def test_frames_carry_context_and_pad_the_tail(session):
 def test_rejects_unsupported_sample_rate(session):
     with pytest.raises(ValueError, match="16000"):
         vad.SileroVAD(sample_rate=8000)
+
+
+# Upstream silero-vad 6.3, src/silero_vad/data/silero_vad.onnx
+SILERO_VAD_SHA256 = "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+
+
+@pytest.fixture()
+def real_session(monkeypatch):
+    pytest.importorskip("onnxruntime")
+    monkeypatch.setattr(vad, "_vad_session", None)
+    return vad.get_vad_session()
+
+
+def test_vendored_model_is_upstream_silero():
+    digest = hashlib.sha256(vad.MODEL_PATH.read_bytes()).hexdigest()
+    assert digest == SILERO_VAD_SHA256
+    licence = vad.MODEL_PATH.with_name("LICENSE-silero-vad.txt").read_text()
+    assert SILERO_VAD_SHA256 in licence and "MIT License" in licence
+
+
+def test_real_model_matches_streaming_contract(real_session):
+    inputs = {i.name: i for i in real_session.get_inputs()}
+    assert set(inputs) == {"input", "state", "sr"}
+    state_shape = inputs["state"].shape  # the batch dimension is dynamic
+    assert (state_shape[0], state_shape[2]) == (vad.STATE_SHAPE[0], vad.STATE_SHAPE[2])
+    assert inputs["sr"].type == "tensor(int64)"
+    assert [o.name for o in real_session.get_outputs()] == ["output", "stateN"]
+    assert vad.get_vad_session() is real_session
+
+
+def test_real_model_rejects_silence_and_noise(real_session):
+    detector = vad.SileroVAD()
+    silence = [np.zeros(1600, dtype=np.float32)] * 10
+    for audio in (silence, pieces(0, 0.05), pieces(1, 0.3)):
+        detector.reset()
+        results = [detector.process_chunk(piece) for piece in audio]
+        assert not any(result["is_speech"] for result in results)
+        assert max(result["speech_prob"] for result in results) < 0.2
+
+
+def test_real_model_interleaved_sessions_match_isolated_runs(real_session):
+    t = np.arange(1600 * 20) / vad.SAMPLE_RATE
+    # A rough voiced signal: harmonics of 140 Hz under a 4 Hz syllable envelope
+    voiced = sum(np.sin(2 * np.pi * 140 * k * t) / k for k in range(1, 12))
+    voiced = (0.3 * voiced * (0.5 + 0.5 * np.sin(2 * np.pi * 4 * t))).astype(np.float32)
+    first = [voiced[i:i + 1600] for i in range(0, len(voiced), 1600)]
+    second = pieces(3, 0.05, count=len(first))
+
+    expected = (speech_probs(vad.SileroVAD(), first), speech_probs(vad.SileroVAD(), second))
+    a, b = vad.SileroVAD(), vad.SileroVAD()
+    got = ([], [])
+    for piece_a, piece_b in zip(first, second):
+        got[0].append(a.process_chunk(piece_a)["speech_prob"])
+        got[1].append(b.process_chunk(piece_b)["speech_prob"])
+    assert got == expected

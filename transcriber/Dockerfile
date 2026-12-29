@@ -43,13 +43,13 @@ ENV HF_HUB_DISABLE_XET=1
 
 RUN python -c "from faster_whisper import WhisperModel; WhisperModel('deepdml/faster-whisper-large-v3-turbo-ct2', device='cpu', compute_type='int8', download_root='/models')"
 
-# Pre-download Silero VAD and load its ONNX model once so a broken runtime
-# fails the build instead of the first live session
-RUN python -c "import torch; torch.hub.load('snakers4/silero-vad', 'silero_vad', trust_repo=True, force_reload=False, onnx=True, force_onnx_cpu=True)"
-
 # Copy application code
 COPY app/ ./app/
 COPY static/ ./static/
+
+# Load the vendored Silero VAD model once so a missing model or broken ONNX
+# Runtime fails the build instead of the first live session
+RUN python -c "from app.vad import get_vad_session; get_vad_session()"
 
 # Expose port
 EXPOSE 8000

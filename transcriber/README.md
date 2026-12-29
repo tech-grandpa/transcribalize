@@ -45,20 +45,21 @@ Granite and Parakeet model weights are downloaded when those backends are first 
 - `app/parakeet_transcriber.py`: NVIDIA Parakeet file transcription
 - `app/granite_transcriber.py`: IBM Granite Speech file transcription
 - `app/live_transcription.py`: WebSocket live transcription and VAD chunking
+- `app/vad.py`: Silero VAD speech detection and chunking through ONNX Runtime; the model and its MIT licence are vendored in `app/assets/`
 - `app/websocket_protocol.py`: SansIO message fragment limit, selected by the Docker command
 - `app/llm.py`: optional transcript analysis through LiteLLM
 - `static/`: browser application and vendored Markdown/sanitizer assets
 
 ## Optional ASR dependencies
 
-The Compose build enables `requirements-granite.txt`, which contains the shared Transformers dependencies for both Granite and Parakeet. For a local Python runtime, install it alongside the base requirements:
+The Compose build enables `requirements-granite.txt`, which contains PyTorch, TorchAudio, and the shared Transformers dependencies for both Granite and Parakeet. For a local Python runtime, install it alongside the base requirements:
 
 ```bash
 python -m pip install -r requirements.txt
 python -m pip install -r requirements-granite.txt
 ```
 
-Whisper is the default backend and the only backend used for live transcription.
+Whisper is the default backend and the only backend used for live transcription. The base requirements do not include PyTorch, so a Whisper-only image is several gigabytes smaller: build the Dockerfile without the `INSTALL_GRANITE=true` build argument, which defaults to `false`.
 
 ## Tests
 
