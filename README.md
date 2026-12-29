@@ -58,7 +58,7 @@ docker run -d \
   ghcr.io/tech-grandpa/transcribalize:0.1.0
 ```
 
-The image is published for `linux/amd64` and includes the default Whisper model plus the optional Parakeet and Granite runtime dependencies. The named volume preserves downloaded model data across container replacements. Add `--env-file /path/to/transcribalize.env` before the image name to enable optional LLM analysis with your own provider configuration.
+The image is published for `linux/amd64` and includes the Whisper backend and model. It does not include the experimental Parakeet and Granite backends; to use them, [build from source](#build-from-source) with `INSTALL_GRANITE=true`. The named volume preserves downloaded model data across container replacements. Add `--env-file /path/to/transcribalize.env` before the image name to enable optional LLM analysis with your own provider configuration.
 
 Published release tags include `0.1.0`, the rolling `0.1` and `0` aliases, and `latest`. Production deployments should prefer the full version tag or the immutable digest shown by the package registry.
 
@@ -93,6 +93,14 @@ git clone https://github.com/tech-grandpa/transcribalize.git
 cd transcribalize
 docker compose -f transcriber/docker-compose.yml up --build
 ```
+
+The default build includes only the Whisper backend. To add the experimental Parakeet and Granite backends, set `INSTALL_GRANITE=true` for the build. They need PyTorch and Transformers, which add several gigabytes to the image:
+
+```bash
+INSTALL_GRANITE=true docker compose -f transcriber/docker-compose.yml up --build
+```
+
+To keep that choice for later builds, put `INSTALL_GRANITE=true` in `transcriber/.env`. Compose reads build settings from that file, not from the repository-root `.env`.
 
 Stop the source-built Compose service with:
 
@@ -133,7 +141,7 @@ Discover the running service's backend metadata at `GET /asr/providers`.
 | `granite-2b` | IBM Granite Speech 4.1 2B | Yes | No | Yes | Experimental; returns file results after model generation |
 | `granite-2b-plus` | IBM Granite Speech 4.1 2B Plus | Yes | No | Yes | Experimental; currently exposed as plain file transcription |
 
-The supplied Compose configuration installs the optional Transformers dependencies used by Parakeet and Granite. Their model weights are downloaded when first selected and cached in the same persistent model volume.
+Parakeet and Granite need the optional dependencies in `transcriber/requirements-granite.txt`. The published image and the default Compose build leave them out; build with `INSTALL_GRANITE=true` to include them. The repository's deployment workflow and `scripts/deploy.sh` include them by default. Without them, `GET /asr/providers` reports those backends with `"available": false`, the UI disables them, and file-transcription requests that select them return HTTP 400. If `ASR_BACKEND` names an unavailable backend, the service uses Whisper as its default. Model weights are downloaded when a backend is first selected and cached in the same persistent model volume.
 
 File-transcription endpoints accept `auto`, `en`, and `de` as language values. Whisper uses the selection; the current Granite and Parakeet integrations do not force recognition language. Keyword hints can be separated by commas or newlines. Whisper receives them as hotwords, Granite receives them as prompt keywords, and Parakeet ignores them.
 

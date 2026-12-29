@@ -28,6 +28,9 @@ jobs:
     env:
       DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || vars.DEPLOY_PATH }}
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
+      # The deployment includes the optional Parakeet and Granite backends. Set
+      # the INSTALL_GRANITE repository variable to false for a Whisper-only build.
+      INSTALL_GRANITE: ${{ vars.INSTALL_GRANITE || 'true' }}
     defaults:
       run:
         shell: bash
@@ -38,6 +41,7 @@ jobs:
           test -n "$DEPLOY_PATH" || { echo "DEPLOY_PATH is required"; exit 1; }
           [[ "$DEPLOY_PATH" = /* ]] || { echo "DEPLOY_PATH must be absolute"; exit 1; }
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid deployment commit"; exit 1; }
+          [[ "$INSTALL_GRANITE" =~ ^(true|false)$ ]] || { echo "INSTALL_GRANITE must be true or false"; exit 1; }
 
       - name: Check out the verified commit
         run: |

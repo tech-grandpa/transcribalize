@@ -3,7 +3,9 @@ services:
     build:
       context: .
       args:
-        INSTALL_GRANITE: "true"
+        # Parakeet and Granite need PyTorch and Transformers, which add
+        # several GB to the image. Build with INSTALL_GRANITE=true to include them.
+        INSTALL_GRANITE: ${INSTALL_GRANITE:-false}
     ports:
       - "8000:8000"
     env_file:

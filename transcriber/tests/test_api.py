@@ -419,10 +419,12 @@ def test_whisper_long_form_decode_options_reduce_repetition_risk(main_module):
     assert stream_kwargs["condition_on_previous_text"] is False
 
 
-def test_asr_provider_list_and_keyword_parsing(client):
+def test_asr_provider_list_and_keyword_parsing(client, monkeypatch):
+    from app import asr_providers
     from app.asr_providers import parse_keyword_bias
     from app.transcriber import build_whisper_initial_prompt
 
+    monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: False)
     response = client.get("/asr/providers")
     assert response.status_code == 200
     providers = response.json()
@@ -431,6 +433,15 @@ def test_asr_provider_list_and_keyword_parsing(client):
     by_id = {item["id"]: item for item in providers}
     assert by_id["parakeet-tdt-0.6b-v3"]["experimental"] is True
     assert by_id["granite-2b"]["experimental"] is True
+    assert {item["id"]: item["available"] for item in providers} == {
+        "whisper": True,
+        "parakeet-tdt-0.6b-v3": False,
+        "granite-2b": False,
+        "granite-2b-plus": False,
+    }
+
+    monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: True)
+    assert all(item["available"] for item in client.get("/asr/providers").json())
 
     assert parse_keyword_bias("Granite, Watson\nOpenAI\r\nGranite") == [
         "Granite",
@@ -447,6 +458,9 @@ def test_transcribe_passes_selected_asr_backend_and_keywords(client, main_module
     if shutil.which("ffmpeg") is None:
         pytest.skip("ffmpeg is required for the end-to-end transcription test")
 
+    from app import asr_providers
+
+    monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: True)
     sample_path = _make_sample_wav(tmp_path / "sample.wav")
     calls = []
 
@@ -527,6 +541,60 @@ def test_invalid_asr_backend_returns_400(client, tmp_path):
 
     assert response.status_code == 400
     assert "Invalid ASR backend" in response.json()["detail"]
+
+
+def test_uninstalled_asr_backend_returns_400(client, main_module, tmp_path, monkeypatch):
+    from app import asr_providers
+
+    monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: False)
+
+    def fail_transcribe_file(*args, **kwargs):
+        raise AssertionError("an uninstalled backend must be rejected before transcription")
+
+    monkeypatch.setattr(main_module, "transcribe_file", fail_transcribe_file)
+    sample_path = _make_sample_wav(tmp_path / "sample.wav")
+    with sample_path.open("rb") as handle:
+        response = client.post(
+            "/transcribe",
+            data={"asr_backend": "granite-2b"},
+            files={"file": (sample_path.name, handle.read(), "audio/wav")},
+        )
+
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "granite-2b is not installed" in detail
+    assert "INSTALL_GRANITE=true" in detail
+
+
+def test_default_asr_backend_falls_back_to_whisper(main_module, monkeypatch):
+    from app import asr_providers
+
+    monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: False)
+    assert asr_providers.resolve_default_provider(None) == "whisper"
+    assert asr_providers.resolve_default_provider(" ") == "whisper"
+    assert asr_providers.resolve_default_provider("not-real") == "whisper"
+    assert asr_providers.resolve_default_provider("parakeet-tdt-0.6b-v3") == "whisper"
+
+    monkeypatch.setattr(asr_providers, "optional_backends_installed", lambda: True)
+    assert asr_providers.resolve_default_provider("parakeet-tdt-0.6b-v3") == "parakeet-tdt-0.6b-v3"
+
+
+def test_optional_backend_detection_checks_each_module(main_module, monkeypatch):
+    from app import asr_providers
+
+    looked_up = []
+
+    def fake_find_spec(name):
+        looked_up.append(name)
+        return None if name == "transformers" else object()
+
+    monkeypatch.setattr(asr_providers.importlib.util, "find_spec", fake_find_spec)
+    asr_providers.optional_backends_installed.cache_clear()
+    try:
+        assert asr_providers.optional_backends_installed() is False
+    finally:
+        asr_providers.optional_backends_installed.cache_clear()
+    assert looked_up == ["torch", "torchaudio", "transformers"]
 
 
 def test_granite_prompt_builder_keeps_keyword_format():

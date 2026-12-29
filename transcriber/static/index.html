@@ -824,8 +824,6 @@
                         <label>ASR Backend</label>
                         <select id="asrBackend">
                             <option value="whisper">Whisper large-v3 turbo</option>
-                            <option value="granite-2b">IBM Granite Speech 4.1 2B</option>
-                            <option value="granite-2b-plus">IBM Granite Speech 4.1 2B Plus</option>
                         </select>
                     </div>
                     <div class="field">
@@ -1219,10 +1217,20 @@
                     const o = document.createElement('option');
                     o.value = p.id;
                     o.textContent = p.experimental ? `${p.name} (experimental)` : p.name;
+                    if (p.available === false) {
+                        o.disabled = true;
+                        o.textContent += ' (not installed)';
+                        o.title = 'Rebuild the image with INSTALL_GRANITE=true to enable this backend.';
+                    }
                     asrBackend.appendChild(o);
                 });
                 const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}').asrBackend;
                 if (saved) asrBackend.value = saved;
+                const selected = asrBackend.selectedOptions[0];
+                if (!selected || selected.disabled) {
+                    const firstAvailable = [...asrBackend.options].find(o => !o.disabled);
+                    if (firstAvailable) asrBackend.value = firstAvailable.value;
+                }
             } catch(e) {
                 console.warn('Failed to load ASR providers:', e);
             }
