@@ -146,7 +146,7 @@ Nano, Parakeet, and Granite need the optional dependencies in `transcriber/requi
 
 To use [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), [build from source](#build-from-source) with `INSTALL_GRANITE=true` and select **Cohere Transcribe 2 Nano** under **ASR Backend** in File mode. Check **Include word timestamps** to see start and end times in a separate **Word timestamps** tab. You can copy that tab or include it in **Download All**. The browser remembers the setting, which defaults to off. Analysis tasks receive the transcript without timing data.
 
-The supplied Compose configuration installs the optional Transformers dependencies used by Nano, Parakeet, and Granite. Their model weights are downloaded when first selected and cached in the same persistent model volume.
+Once a model is in the volume, every backend, Whisper included, loads it without contacting the Hugging Face Hub. First downloads are anonymous unless you set `HF_TOKEN`, and the Hub may rate-limit anonymous requests. To pick up a newer upstream revision of a model, delete it from the volume; the next load downloads it again.
 
 File-transcription endpoints accept `auto`, `en`, and `de` as language values. Whisper and Nano use the selection. Granite and Parakeet do not force recognition language. Keyword hints can be separated by commas or newlines. Whisper receives them as hotwords and Granite receives them as prompt keywords. Nano and Parakeet ignore them.
 
@@ -256,6 +256,7 @@ The repository-root [`.env.example`](.env.example) contains safe placeholders. D
 | `OPENAI_BASE_URL` | unset | OpenAI-compatible API endpoint; the example uses OpenRouter |
 | `DEFAULT_MODEL` | `anthropic/claude-opus-4.8` | Model used when a request omits an explicit selection; keep it in the code-defined allowlist |
 | `ASR_BACKEND` | `whisper` | Default file-transcription backend |
+| `HF_TOKEN` | unset | Hugging Face token for model downloads; cached models load without it |
 | `GRANITE_MAX_NEW_TOKENS` | `2000` | Granite generation limit |
 | `GRANITE_TORCH_DTYPE` | `bfloat16` | Granite model dtype |
 | `PARAKEET_TORCH_DTYPE` | `bfloat16` | Parakeet model dtype |

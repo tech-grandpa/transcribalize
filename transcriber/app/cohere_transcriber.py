@@ -9,6 +9,8 @@ from typing import Any
 
 import numpy as np
 
+from .hf_cache import load_cached_first
+
 COHERE_NANO = "cohere-transcribe-2.0-nano"
 MODEL_ID = f"CohereLabs/{COHERE_NANO}"
 MAX_BATCH_SECONDS = 180
@@ -27,10 +29,14 @@ def _load_bundle():
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float32
-    processor = CohereAsrV2Processor.from_pretrained(MODEL_ID)
+    processor = load_cached_first(CohereAsrV2Processor.from_pretrained, MODEL_ID)
     # Native PyTorch operations work offline without downloading or compiling Hub kernels.
-    model = AutoModelForSpeechSeq2Seq.from_pretrained(
-        MODEL_ID, device_map=device, dtype=dtype, use_kernels=False
+    model = load_cached_first(
+        AutoModelForSpeechSeq2Seq.from_pretrained,
+        MODEL_ID,
+        device_map=device,
+        dtype=dtype,
+        use_kernels=False,
     )
     return torch, processor, model.eval()
 
