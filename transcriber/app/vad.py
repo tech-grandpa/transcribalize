@@ -1,43 +1,57 @@
 """Voice Activity Detection using Silero VAD."""
 
+import threading
 from collections import deque
 
 import numpy as np
-import torch
 
-# Singleton VAD model
-_vad_model = None
-_vad_utils = None
+# Silero VAD's streaming contract at 16 kHz: 512-sample frames, each prefixed
+# with the last 64 samples of the previous frame, plus a (2, 1, 128) RNN state.
+SAMPLE_RATE = 16000
+FRAME_SAMPLES = 512
+CONTEXT_SAMPLES = 64
+STATE_SHAPE = (2, 1, 128)
+
+# The ONNX Runtime session holds only the model weights and is shared by all
+# live sessions. Recurrent state lives in each SileroVAD instance instead, so
+# concurrent sessions never read or reset each other's state.
+_vad_session = None
+_vad_session_lock = threading.Lock()
 
 
-def get_vad_model():
-    """Get or initialize the Silero VAD model (singleton)."""
-    global _vad_model, _vad_utils
-    
-    if _vad_model is None:
-        try:
-            print("Loading Silero VAD model (ONNX)...")
-            # ONNX Runtime avoids the deprecated TorchScript loader. Keep it on
-            # CPU like the previous TorchScript model; the Dockerfile preloads
-            # the same model so the repository is cached and trusted.
-            model, utils = torch.hub.load(
-                repo_or_dir='snakers4/silero-vad',
-                model='silero_vad',
-                force_reload=False,
-                onnx=True,
-                force_onnx_cpu=True,
-            )
-            _vad_model = model
-            _vad_utils = utils
-            print("Silero VAD model loaded")
-        except Exception as e:
-            print(f"Failed to load Silero VAD: {e}")
-            raise RuntimeError(
-                "VAD model initialization failed. "
-                "Ensure the model is pre-downloaded or network is available."
-            ) from e
-    
-    return _vad_model, _vad_utils
+def get_vad_session():
+    """Get or initialize the shared Silero VAD ONNX Runtime session."""
+    global _vad_session
+
+    if _vad_session is None:
+        with _vad_session_lock:
+            if _vad_session is None:
+                try:
+                    import torch
+
+                    print("Loading Silero VAD model (ONNX)...")
+                    # ONNX Runtime avoids the deprecated TorchScript loader.
+                    # Keep it on CPU like the previous TorchScript model; the
+                    # Dockerfile preloads the same model so the repository is
+                    # cached and trusted. Only the wrapper's stateless session
+                    # is used; its built-in state would be shared.
+                    model, _ = torch.hub.load(
+                        repo_or_dir='snakers4/silero-vad',
+                        model='silero_vad',
+                        force_reload=False,
+                        onnx=True,
+                        force_onnx_cpu=True,
+                    )
+                    _vad_session = model.session
+                    print("Silero VAD model loaded")
+                except Exception as e:
+                    print(f"Failed to load Silero VAD: {e}")
+                    raise RuntimeError(
+                        "VAD model initialization failed. "
+                        "Ensure the model is pre-downloaded or network is available."
+                    ) from e
+
+    return _vad_session
 
 
 class SileroVAD:
@@ -66,21 +80,25 @@ class SileroVAD:
             min_silence_duration_ms: Silence duration to end speech segment
             speech_pad_ms: Padding around speech segments
         """
+        if sample_rate != SAMPLE_RATE:
+            raise ValueError(f"Silero VAD streaming requires {SAMPLE_RATE} Hz audio")
         self.sample_rate = sample_rate
         self.threshold = threshold
         self.min_speech_duration_ms = min_speech_duration_ms
         self.min_silence_duration_ms = min_silence_duration_ms
         self.speech_pad_ms = speech_pad_ms
-        
-        # Get model
-        self.model, self.utils = get_vad_model()
-        
+
+        # Shared, stateless model session; per-instance state below
+        self.session = get_vad_session()
+        self._sr = np.array(sample_rate, dtype=np.int64)
+
         # State for streaming
         self.reset()
-    
+
     def reset(self):
         """Reset VAD state for a new session."""
-        self.model.reset_states()
+        self._state = np.zeros(STATE_SHAPE, dtype=np.float32)
+        self._context = np.zeros((1, CONTEXT_SAMPLES), dtype=np.float32)
         self.is_speaking = False
         self.speech_start_sample = 0
         self.silence_samples = 0
@@ -89,7 +107,16 @@ class SileroVAD:
     def _ms_to_samples(self, ms: int) -> int:
         """Convert milliseconds to samples."""
         return int(ms * self.sample_rate / 1000)
-    
+
+    def _speech_prob(self, frame: np.ndarray) -> float:
+        """Run one 512-sample frame through the model, advancing this instance's state."""
+        x = np.concatenate([self._context, frame.reshape(1, FRAME_SAMPLES)], axis=1)
+        out, self._state = self.session.run(
+            None, {"input": x, "state": self._state, "sr": self._sr}
+        )
+        self._context = x[:, -CONTEXT_SAMPLES:]
+        return float(out[0, 0])
+
     def process_chunk(self, audio: np.ndarray) -> dict:
         """
         Process an audio chunk and detect speech activity.
@@ -104,22 +131,19 @@ class SileroVAD:
                 - should_segment: bool, whether to end current segment
                 - segment_end_sample: int, where to cut if segmenting
         """
-        # Convert to tensor
-        audio_tensor = torch.from_numpy(audio).float()
-        
+        audio = np.asarray(audio, dtype=np.float32)
+
         # Get speech probability
         # Silero expects 512 samples at a time for 16kHz
-        chunk_size = 512
         probs = []
-        
-        for i in range(0, len(audio_tensor), chunk_size):
-            chunk = audio_tensor[i:i + chunk_size]
-            if len(chunk) < chunk_size:
+
+        for i in range(0, len(audio), FRAME_SAMPLES):
+            chunk = audio[i:i + FRAME_SAMPLES]
+            if len(chunk) < FRAME_SAMPLES:
                 # Pad with zeros
-                chunk = torch.nn.functional.pad(chunk, (0, chunk_size - len(chunk)))
-            
-            prob = self.model(chunk, self.sample_rate).item()
-            probs.append(prob)
+                chunk = np.pad(chunk, (0, FRAME_SAMPLES - len(chunk)))
+
+            probs.append(self._speech_prob(chunk))
         
         avg_prob = sum(probs) / len(probs) if probs else 0.0
         is_speech = avg_prob >= self.threshold
