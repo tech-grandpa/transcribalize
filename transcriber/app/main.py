@@ -26,7 +26,7 @@ from .asr_providers import (
     transcribe_file_stream,
     validate_asr_provider,
 )
-from .formatters import format_json, format_markdown, format_srt, format_text
+from .formatters import format_text, format_transcription
 from .transcriber import ESTIMATED_RTF
 from .live_transcription import handle_transcription_session
 from .llm import analyze_transcript, analyze_multiple_tasks, get_allowed_models, is_valid_model
@@ -249,9 +249,11 @@ def _validate_supported_filename(filename: str) -> None:
 # Helper: local transcription (replaces the old HTTP proxy to transcriber)
 # ---------------------------------------------------------------------------
 
-def _validate_asr_request(asr_backend: str | None) -> str:
+def _validate_asr_request(asr_backend: str | None, word_timestamps: bool) -> str:
     try:
-        return validate_asr_provider(asr_backend, require_available=True)
+        return validate_asr_provider(
+            asr_backend, require_available=True, word_timestamps=word_timestamps
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -262,8 +264,9 @@ async def _transcribe_file_local(
     language: str = "auto",
     asr_backend: str = DEFAULT_ASR_PROVIDER,
     keyword_bias: list[str] | None = None,
-) -> str:
-    """Transcribe file content locally. Returns text format."""
+    word_timestamps: bool = False,
+) -> dict:
+    """Keep optional word timing metadata separate from the text sent for analysis."""
     suffix = Path(filename).suffix.lower() or ".mp3"
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir_path = Path(tmpdir)
@@ -279,9 +282,13 @@ async def _transcribe_file_local(
             provider=asr_backend,
             language=language,
             keyword_bias=keyword_bias,
+            word_timestamps=word_timestamps,
         )
 
-    return format_text(segments)
+    result = {"transcript": format_text(segments)}
+    if "words" in info:
+        result["words"] = info["words"]
+    return result
 
 
 async def _transcribe_path_streaming_local(
@@ -290,6 +297,7 @@ async def _transcribe_path_streaming_local(
     language: str = "auto",
     asr_backend: str = DEFAULT_ASR_PROVIDER,
     keyword_bias: list[str] | None = None,
+    word_timestamps: bool = False,
 ):
     """
     Transcribe a local input path with streaming progress events.
@@ -297,7 +305,7 @@ async def _transcribe_path_streaming_local(
     Yields dicts:
         {"type": "stage", "stage": str, "message": str}
         {"type": "progress", "percent": int, "text": str}
-        {"type": "done", "result": str}
+        {"type": "done", "result": str, "words": list | None}
         {"type": "error", "message": str}
     """
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -312,6 +320,7 @@ async def _transcribe_path_streaming_local(
 
         duration = get_audio_duration(wav_path)
         all_segments = []
+        words = None
         provider_name = next(
             (provider["name"] for provider in list_asr_providers() if provider["id"] == asr_backend),
             asr_backend,
@@ -323,8 +332,10 @@ async def _transcribe_path_streaming_local(
                 provider=asr_backend,
                 language=language,
                 keyword_bias=keyword_bias,
+                word_timestamps=word_timestamps,
             ):
                 if info is not None:
+                    words = info.get("words")
                     if duration is None and info.get("duration"):
                         duration = info["duration"]
                 elif segment is not None:
@@ -336,7 +347,7 @@ async def _transcribe_path_streaming_local(
             yield {"type": "error", "message": str(e)}
             return
 
-        yield {"type": "done", "result": format_text(all_segments)}
+        yield {"type": "done", "result": format_text(all_segments), "words": words}
 
 
 async def _transcribe_file_streaming_local(
@@ -345,6 +356,7 @@ async def _transcribe_file_streaming_local(
     language: str = "auto",
     asr_backend: str = DEFAULT_ASR_PROVIDER,
     keyword_bias: list[str] | None = None,
+    word_timestamps: bool = False,
 ):
     """Save uploaded file content to a temp file, then transcribe it with progress events."""
     suffix = Path(filename).suffix.lower() or ".mp3"
@@ -359,6 +371,7 @@ async def _transcribe_file_streaming_local(
             language,
             asr_backend,
             keyword_bias,
+            word_timestamps,
         ):
             yield event
 
@@ -397,7 +410,7 @@ def asr_providers():
     "/transcribe",
     tags=["Transcription"],
     summary="Transcribe an uploaded media file",
-    description="Upload an audio or video file and receive the final transcript as Markdown, plain text, SRT, or JSON. Use `language`, `format`, `asr_backend`, and `keyword_bias` form fields to control processing.",
+    description="Upload an audio or video file and receive the final transcript as Markdown, plain text, SRT, or JSON. Use `language`, `format`, `asr_backend`, `word_timestamps`, and `keyword_bias` form fields to control processing.",
 )
 async def transcribe_audio(
     file: UploadFile = File(...),
@@ -405,13 +418,14 @@ async def transcribe_audio(
     format: str = Form("markdown"),
     asr_backend: str = Form(DEFAULT_ASR_PROVIDER),
     keyword_bias: str = Form(""),
+    word_timestamps: bool = Form(False, description="Include word times with a supported file backend."),
 ):
     """Transcribe audio or video file."""
     if language not in VALID_LANGUAGES:
         raise HTTPException(status_code=400, detail=f"Invalid language: {language}. Valid: {', '.join(VALID_LANGUAGES)}")
     if format not in VALID_FORMATS:
         raise HTTPException(status_code=400, detail=f"Invalid format: {format}. Valid: {', '.join(VALID_FORMATS)}")
-    asr_backend = _validate_asr_request(asr_backend)
+    asr_backend = _validate_asr_request(asr_backend, word_timestamps)
     keywords = parse_keyword_bias(keyword_bias)
 
     filename = file.filename or "audio.mp3"
@@ -438,20 +452,22 @@ async def transcribe_audio(
                 provider=asr_backend,
                 language=language,
                 keyword_bias=keywords,
+                word_timestamps=word_timestamps,
             )
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Transcription failed: {str(e)}")
 
+    result = format_transcription(segments, info, format)
+    if format == "json":
+        return JSONResponse(result)
     if format == "text":
-        return PlainTextResponse(format_text(segments))
-    elif format == "srt":
-        return PlainTextResponse(format_srt(segments), media_type="text/plain",
-                                 headers={"Content-Disposition": "attachment; filename=transcription.srt"})
-    elif format == "markdown":
-        return PlainTextResponse(format_markdown(segments), media_type="text/markdown",
-                                 headers={"Content-Disposition": "attachment; filename=transcription.md"})
-    else:
-        return JSONResponse(format_json(segments, info))
+        return PlainTextResponse(result)
+    extension = "srt" if format == "srt" else "md"
+    return PlainTextResponse(
+        result,
+        media_type="text/plain" if format == "srt" else "text/markdown",
+        headers={"Content-Disposition": f"attachment; filename=transcription.{extension}"},
+    )
 
 
 @app.post(
@@ -466,13 +482,14 @@ async def transcribe_stream_endpoint(
     format: str = Form("markdown"),
     asr_backend: str = Form(DEFAULT_ASR_PROVIDER),
     keyword_bias: str = Form(""),
+    word_timestamps: bool = Form(False, description="Include word times with a supported file backend."),
 ):
     """Transcribe with SSE streaming progress updates."""
     if language not in VALID_LANGUAGES:
         raise HTTPException(status_code=400, detail=f"Invalid language: {language}. Valid: {', '.join(VALID_LANGUAGES)}")
     if format not in VALID_FORMATS:
         raise HTTPException(status_code=400, detail=f"Invalid format: {format}. Valid: {', '.join(VALID_FORMATS)}")
-    asr_backend = _validate_asr_request(asr_backend)
+    asr_backend = _validate_asr_request(asr_backend, word_timestamps)
     keywords = parse_keyword_bias(keyword_bias)
 
     filename = file.filename or "audio.mp3"
@@ -515,6 +532,7 @@ async def transcribe_stream_endpoint(
                     provider=asr_backend,
                     language=language,
                     keyword_bias=keywords,
+                    word_timestamps=word_timestamps,
                 ):
                     if info is not None:
                         transcription_info = info
@@ -529,15 +547,7 @@ async def transcribe_stream_endpoint(
                 yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
                 return
 
-            if format == "text":
-                result = format_text(segments)
-            elif format == "srt":
-                result = format_srt(segments)
-            elif format == "markdown":
-                result = format_markdown(segments)
-            else:
-                result = format_json(segments, transcription_info)
-
+            result = format_transcription(segments, transcription_info, format)
             elapsed = time.time() - start_time
             yield f"data: {json.dumps({'type': 'done', 'elapsed_seconds': round(elapsed, 2), 'result': result})}\n\n"
 
@@ -739,6 +749,7 @@ async def analyze(
     model: str = Form(""),
     asr_backend: str = Form(DEFAULT_ASR_PROVIDER),
     keyword_bias: str = Form(""),
+    word_timestamps: bool = Form(False, description="Include word times with a supported file backend."),
     tasks: Annotated[list[str], Form()] = ["summary", "keypoints"],
 ):
     """Full pipeline: transcribe audio/video then analyze with LLM."""
@@ -751,7 +762,7 @@ async def analyze(
 
     if model and not is_valid_model(model):
         raise HTTPException(status_code=400, detail=f"Model not allowed: {model}")
-    asr_backend = _validate_asr_request(asr_backend)
+    asr_backend = _validate_asr_request(asr_backend, word_timestamps)
     keywords = parse_keyword_bias(keyword_bias)
 
     file_content = await _read_direct_upload(file)
@@ -759,16 +770,18 @@ async def analyze(
     target_language = output_language if output_language != "source" else None
 
     try:
-        transcript = await _transcribe_file_local(file_content, filename, language, asr_backend, keywords)
+        transcription = await _transcribe_file_local(
+            file_content, filename, language, asr_backend, keywords, word_timestamps
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {str(e)}")
 
     try:
-        results = await analyze_multiple_tasks(transcript, tasks, target_language, model or None)
+        results = await analyze_multiple_tasks(transcription["transcript"], tasks, target_language, model or None)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
-    return {"transcript": transcript, "analyses": results}
+    return {**transcription, "analyses": results}
 
 
 def _build_dag_and_sort(task_ids: list[str], preconditions: dict[str, str | None]) -> list[str]:
@@ -829,6 +842,7 @@ async def analyze_stream(
     model: str = Form(""),
     asr_backend: str = Form(DEFAULT_ASR_PROVIDER),
     keyword_bias: str = Form(""),
+    word_timestamps: bool = Form(False, description="Include word times with a supported file backend."),
     tasks: Annotated[list[str], Form()] = [],
     custom_tasks: str = Form("{}"),
     preconditions: str = Form("{}"),
@@ -853,7 +867,7 @@ async def analyze_stream(
         raise HTTPException(status_code=400, detail="Model selection required for analysis tasks")
     if model and not is_valid_model(model):
         raise HTTPException(status_code=400, detail=f"Model not allowed: {model}")
-    asr_backend = _validate_asr_request(asr_backend)
+    asr_backend = _validate_asr_request(asr_backend, word_timestamps)
     keywords = parse_keyword_bias(keyword_bias)
 
     # Accept exactly one source: file upload, raw transcript text, or chunked upload_id
@@ -862,6 +876,8 @@ async def analyze_stream(
         raise HTTPException(status_code=400, detail="Provide file, transcript_text, or upload_id")
     if provided_sources > 1:
         raise HTTPException(status_code=400, detail="Provide only one of file, transcript_text, or upload_id")
+    if transcript_text and word_timestamps:
+        raise HTTPException(status_code=400, detail="Word timestamps require a file or upload_id")
 
     # Build resolved precondition map: merge built-in defaults with overrides
     resolved_preconditions: dict[str, str | None] = {}
@@ -947,42 +963,26 @@ async def analyze_stream(
 
                 try:
                     if uploaded_meta:
-                        assembled_path = Path(uploaded_meta["assembled_path"])
-                        async for event in _transcribe_path_streaming_local(
-                            assembled_path,
-                            filename,
-                            language,
-                            asr_backend,
-                            keywords,
-                        ):
-                            if event["type"] == "stage":
-                                yield f"data: {json.dumps({'type': 'transcribe_stage', 'stage': event['stage'], 'message': event['message']})}\n\n"
-                            elif event["type"] == "progress":
-                                yield f"data: {json.dumps({'type': 'transcribe_progress', 'percent': event['percent'], 'text': event.get('text', '')})}\n\n"
-                            elif event["type"] == "done":
-                                transcript = event["result"]
-                                yield f"data: {json.dumps({'type': 'transcribe_complete'})}\n\n"
-                            elif event["type"] == "error":
-                                yield f"data: {json.dumps({'type': 'error', 'message': event['message']})}\n\n"
-                                return
+                        events = _transcribe_path_streaming_local(
+                            Path(uploaded_meta["assembled_path"]), filename, language, asr_backend, keywords, word_timestamps
+                        )
                     else:
-                        async for event in _transcribe_file_streaming_local(
-                            file_content,
-                            filename,
-                            language,
-                            asr_backend,
-                            keywords,
-                        ):
-                            if event["type"] == "stage":
-                                yield f"data: {json.dumps({'type': 'transcribe_stage', 'stage': event['stage'], 'message': event['message']})}\n\n"
-                            elif event["type"] == "progress":
-                                yield f"data: {json.dumps({'type': 'transcribe_progress', 'percent': event['percent'], 'text': event.get('text', '')})}\n\n"
-                            elif event["type"] == "done":
-                                transcript = event["result"]
-                                yield f"data: {json.dumps({'type': 'transcribe_complete'})}\n\n"
-                            elif event["type"] == "error":
-                                yield f"data: {json.dumps({'type': 'error', 'message': event['message']})}\n\n"
-                                return
+                        events = _transcribe_file_streaming_local(
+                            file_content, filename, language, asr_backend, keywords, word_timestamps
+                        )
+                    words = None
+                    async for event in events:
+                        if event["type"] == "stage":
+                            yield f"data: {json.dumps({'type': 'transcribe_stage', 'stage': event['stage'], 'message': event['message']})}\n\n"
+                        elif event["type"] == "progress":
+                            yield f"data: {json.dumps({'type': 'transcribe_progress', 'percent': event['percent'], 'text': event.get('text', '')})}\n\n"
+                        elif event["type"] == "done":
+                            transcript = event["result"]
+                            words = event.get("words")
+                            yield f"data: {json.dumps({'type': 'transcribe_complete'})}\n\n"
+                        elif event["type"] == "error":
+                            yield f"data: {json.dumps({'type': 'error', 'message': event['message']})}\n\n"
+                            return
                 except Exception as e:
                     yield f"data: {json.dumps({'type': 'error', 'message': f'Transcription failed: {str(e)}'})}\n\n"
                     return
@@ -991,7 +991,10 @@ async def analyze_stream(
                     yield f"data: {json.dumps({'type': 'error', 'message': 'No transcript received'})}\n\n"
                     return
 
-                yield f"data: {json.dumps({'type': 'transcript', 'content': transcript})}\n\n"
+                result = {"type": "transcript", "content": transcript}
+                if words is not None:
+                    result["words"] = words
+                yield f"data: {json.dumps(result)}\n\n"
 
             if sorted_tasks:
                 total_tasks = len(sorted_tasks)

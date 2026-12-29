@@ -125,13 +125,31 @@ Current backend IDs:
 | `asr_backend` | Name | Keyword bias | Streaming | Notes |
 |---|---|---:|---:|---|
 | `whisper` | Whisper large-v3 turbo | Yes | Yes | Default faster-whisper backend. Also used by live WebSocket transcription. |
+| `cohere-transcribe-2.0-nano` | Cohere Transcribe 2 Nano | No | No | Local file transcription with optional word timestamps. |
 | `parakeet-tdt-0.6b-v3` | NVIDIA Parakeet TDT 0.6B v3 | No | No | File transcription backend via Transformers. |
 | `granite-2b` | IBM Granite Speech 4.1 2B | Yes | No | Experimental file transcription backend. |
 | `granite-2b-plus` | IBM Granite Speech 4.1 2B Plus | Yes | No | Experimental file transcription backend. |
 
-Parakeet and Granite are available only when the service was built with `INSTALL_GRANITE=true` (the published image and the default Compose build leave them out). `GET /asr/providers` reports this as `available`; requests that select an unavailable backend return HTTP 400.
+Nano, Parakeet, and Granite are available only when the service was built with `INSTALL_GRANITE=true` (the published image and the default Compose build leave them out). `GET /asr/providers` reports this as `available`; requests that select an unavailable backend return HTTP 400.
 
 `keyword_bias` is a comma- or newline-separated hint list. It is useful for proper nouns, product names, and technical terms. Backends that do not support keyword hints ignore or do not use them.
+
+### Word timestamps
+
+Set `word_timestamps=true` when uploading media with `asr_backend=cohere-transcribe-2.0-nano`. The default is `false`. Check `supports_word_timestamps` in `GET /asr/providers` before requesting this option. Unsupported backends return HTTP 400.
+
+```bash
+curl http://localhost:8000/transcribe \
+  -F "file=@meeting.mp3" \
+  -F "asr_backend=cohere-transcribe-2.0-nano" \
+  -F "word_timestamps=true" \
+  -F "format=json"
+```
+
+With this option, JSON includes a top-level `words` array. Each entry gives the text and its start and end in seconds from the beginning of the file, for example `{"text":"Hello","start":0.16,"end":0.57}`. The `text` field includes the full transcript, even if Nano cannot align some words. Only aligned words appear in the timing list. [Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) times Chinese and Japanese by token.
+
+- `/transcribe` and `/transcribe/stream` append the timing list to text and Markdown, or produce one SRT cue per aligned word. The streaming endpoint returns the formatted output in the final `done` event.
+- `/analyze` includes `words` alongside `transcript`. For direct and chunked file uploads, `/analyze/stream` includes `words` alongside `content` in the `transcript` event. Analysis tasks receive plain text.
 
 ### LLM analysis models
 
@@ -227,7 +245,18 @@ Example response:
     "experimental": false,
     "supports_keywords": true,
     "supports_streaming": true,
+    "supports_word_timestamps": false,
     "available": true
+  },
+  {
+    "id": "cohere-transcribe-2.0-nano",
+    "name": "Cohere Transcribe 2 Nano",
+    "description": "Local multilingual file transcription with optional word timestamps.",
+    "experimental": true,
+    "supports_keywords": false,
+    "supports_streaming": false,
+    "supports_word_timestamps": true,
+    "available": false
   },
   {
     "id": "parakeet-tdt-0.6b-v3",
@@ -236,6 +265,7 @@ Example response:
     "experimental": true,
     "supports_keywords": false,
     "supports_streaming": false,
+    "supports_word_timestamps": false,
     "available": false
   }
 ]
@@ -294,6 +324,7 @@ Uploads an audio/video file and returns the completed transcription in the reque
 | `language` | string | No | `auto` | `auto`, `en`, or `de` |
 | `format` | string | No | `markdown` | `markdown`, `text`, `srt`, or `json` |
 | `asr_backend` | string | No | `whisper` | Backend ID from `/asr/providers` |
+| `word_timestamps` | boolean | No | `false` | Include [word timestamps](#word-timestamps) for Nano file uploads |
 | `keyword_bias` | string | No | empty | Comma/newline-separated keyword hints |
 
 #### Examples
@@ -411,6 +442,7 @@ Uploads a media file, transcribes it, then runs one or more built-in LLM analysi
 | `output_language` | string | No | `source` | `source`, `en`, or `de`; controls analysis output language |
 | `model` | string | No | server default | Must be an allowed model ID if provided |
 | `asr_backend` | string | No | `whisper` | Backend ID from `/asr/providers` |
+| `word_timestamps` | boolean | No | `false` | Include [word timestamps](#word-timestamps) for Nano file uploads |
 | `keyword_bias` | string | No | empty | Keyword hints for supported ASR backends |
 | `tasks` | list[string] | No | `summary`, `keypoints` | Repeat the form field for multiple tasks |
 
@@ -459,6 +491,7 @@ It can also run built-in tasks, custom one-off tasks, and task dependencies/prec
 | `output_language` | string | No | `source` | `source`, `en`, or `de` for LLM output |
 | `model` | string | Required if `tasks` is non-empty | empty | Allowed LLM model ID |
 | `asr_backend` | string | No | `whisper` | Backend ID from `/asr/providers` |
+| `word_timestamps` | boolean | No | `false` | Include [word timestamps](#word-timestamps) for Nano file uploads |
 | `keyword_bias` | string | No | empty | Keyword hints for supported ASR backends |
 | `tasks` | list[string] | No | empty | Repeat form field for multiple built-in/custom task IDs |
 | `custom_tasks` | JSON string | No | `{}` | Custom task definitions keyed by task ID |

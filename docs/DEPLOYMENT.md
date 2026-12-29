@@ -24,8 +24,8 @@ docker run -d \
 ```
 
 The published image includes only the Whisper backend. The experimental
-Parakeet and Granite backends need PyTorch and Transformers, which add several
-gigabytes. To use them, build from source with `INSTALL_GRANITE=true`, as the
+Cohere Transcribe 2 Nano, Parakeet, and Granite backends need PyTorch and
+Transformers, which add several gigabytes. To use them, build from source with `INSTALL_GRANITE=true`, as the
 deployment workflow and scripts below do.
 
 Add `--env-file /path/to/transcribalize.env` before the image name when LLM
@@ -80,7 +80,7 @@ isolated from other repositories and do not grant it organization-wide access.
 installations.
 
 The workflow builds the image with `INSTALL_GRANITE=true`, so the deployment
-includes the optional Parakeet and Granite backends. Set the repository variable
+includes the optional Nano, Parakeet, and Granite backends. Set the repository variable
 `INSTALL_GRANITE` to `false` for a Whisper-only deployment.
 
 ### Manual deployment scripts
@@ -239,7 +239,7 @@ cd transcriber
 INSTALL_GRANITE=true docker compose up -d --build
 ```
 
-`INSTALL_GRANITE=true` keeps the optional Parakeet and Granite backends that the
+`INSTALL_GRANITE=true` keeps the optional Nano, Parakeet, and Granite backends that the
 deployment workflow and `scripts/deploy.sh` install. Drop it for a Whisper-only
 image. To avoid repeating it, put `INSTALL_GRANITE=true` in `transcriber/.env`
 on the host.

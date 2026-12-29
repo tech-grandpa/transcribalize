@@ -28,7 +28,7 @@ jobs:
     env:
       DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || vars.DEPLOY_PATH }}
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
-      # The deployment includes the optional Parakeet and Granite backends. Set
+      # The deployment includes the optional Nano, Parakeet, and Granite backends. Set
       # the INSTALL_GRANITE repository variable to false for a Whisper-only build.
       INSTALL_GRANITE: ${{ vars.INSTALL_GRANITE || 'true' }}
     defaults:
