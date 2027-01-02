@@ -14,7 +14,7 @@
 # brings, and fails to import with a CPU-only Torch. Update these pins together
 # and verify `import torchaudio, torchcodec` on Linux; CI installs only
 # requirements-test.txt and does not catch mismatches.
-torch==2.15.0
+torch==2.16.0
 torchaudio==2.11.1
 transformers>=5.27.0
 accelerate>=1.16.0
